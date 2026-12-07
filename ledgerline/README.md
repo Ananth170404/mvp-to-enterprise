@@ -58,6 +58,20 @@ docker compose run --rm --no-deps api python -m scripts.run_evals --provider gem
 
 Prints field-level accuracy, accuracy per scenario, accuracy on valid outputs only, failed calls grouped by cause (rate limit, retired model, timeout, …), cost per invoice and latency. Results are saved to `data/eval-results/`. Add `--min-accuracy 0.9` to make it exit with an error below 90%, as CI does.
 
+Harder cases and attacks (Chapter 9):
+
+```bash
+docker compose run --rm --no-deps api python -m scripts.generate_invoices --suite hard      # multi-page, bad scans, missing fields
+docker compose run --rm --no-deps api python -m scripts.generate_invoices --suite attacks   # prompt injection
+docker compose run --rm --no-deps api python -m scripts.run_evals --provider gemini \
+  --manifest data/generated-hard/manifest.json --sleep 4 \
+  --models "gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.5-flash-lite>gemini-3.8-flash"
+docker compose run --rm --no-deps api python -m scripts.run_evals --provider gemini \
+  --manifest data/generated-attacks/manifest.json --sleep 4 --prompts extract-v1,extract-v2
+```
+
+`a>b` is the production route: `a` first, `b` when `a`'s answer fails the quality checks or `a` can't answer (`app/llm/router.py`). `--faults "gemini-3.5-flash-lite:503"` makes a model fail on purpose, to see the fallback.
+
 ## Operational tasks
 
 ```bash

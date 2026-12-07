@@ -89,6 +89,12 @@ class Settings:
     # Make the fake provider as slow as a real model, to see how background work
     # behaves on a platform (Chapter 4: Lambda freezes it) or under load (Chapter 6).
     fake_llm_delay_seconds: float = 0
+    # Routing (Chapter 9): the stronger model for answers that fail the quality
+    # gate, and the model to use when the primary one can't answer. "" = off.
+    llm_escalation_model: str = ""
+    llm_fallback_model: str = ""
+    llm_timeout_seconds: int = 120
+    llm_faults: str = ""  # development only: injected failures (app/llm/faults.py)
     # Background jobs (Chapter 6). "sqs": the app puts a message on a queue and
     # app.worker does the work. "inline": the job runs immediately, in the same
     # process (tests, and running the app without Docker).
@@ -124,6 +130,10 @@ def load_settings() -> Settings:
         llm_provider=os.getenv("LLM_PROVIDER", "fake"),
         llm_model=os.getenv("LLM_MODEL", "gemini-3.5-flash-lite"),
         gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
+        llm_escalation_model=os.getenv("LLM_ESCALATION_MODEL", "gemini-3.8-flash"),
+        llm_fallback_model=os.getenv("LLM_FALLBACK_MODEL", "gemini-3.8-flash"),
+        llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "120")),
+        llm_faults=os.getenv("LLM_FAULTS", ""),
         dev_login=_bool(os.getenv("DEV_LOGIN"), default=True),
         oidc_discovery_url=os.getenv("OIDC_DISCOVERY_URL") or None,
         oidc_client_id=os.getenv("OIDC_CLIENT_ID") or None,
@@ -159,6 +169,8 @@ def validate(s: Settings) -> None:
         raise RuntimeError("DEV_LOGIN must be false when APP_ENV=production.")
     if s.is_production and s.llm_provider == "fake":
         raise RuntimeError("LLM_PROVIDER=fake is not allowed in production.")
+    if s.is_production and s.llm_faults:
+        raise RuntimeError("LLM_FAULTS (injected failures) is not allowed in production.")
     # A staging URL on the internet is reachable by anyone. With dev login on,
     # anyone could act as any user, so a deployed dev login needs a gate.
     if s.oidc_discovery_url and not (s.oidc_client_id and s.oidc_client_secret):

@@ -25,7 +25,7 @@ def test_clean_invoice_extracts_and_passes_checks(db, manifest):
     assert not [f for f in inv.flags if f["severity"] == "error"], inv.flags
     assert inv.po_id is not None and inv.vendor_id is not None
     runs = session.scalars(select(ExtractionRun).where(ExtractionRun.invoice_id == inv.id)).all()
-    assert len(runs) == 1 and runs[0].status == "succeeded" and runs[0].prompt_version == "extract-v1"
+    assert len(runs) == 1 and runs[0].status == "succeeded" and runs[0].prompt_version == "extract-v2" and runs[0].route_role == "primary"
 
 
 def test_same_file_twice_is_the_same_invoice(db, manifest):

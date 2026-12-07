@@ -178,6 +178,10 @@ class Invoice(Base):
     po_id: Mapped[str | None] = mapped_column(ForeignKey("purchase_orders.id"))
     # Machine-generated checks: [{"code": "...", "severity": "...", "message": "..."}]
     flags: Mapped[list] = mapped_column(JSON, default=list)
+    # Signs the document tried to instruct the model (Chapter 9): from reading the
+    # PDF's text layer, and from the model's own report. Kept so checks re-run
+    # after an edit still see them.
+    document_signals: Mapped[list | None] = mapped_column(JSON, default=list)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
@@ -224,7 +228,10 @@ class ExtractionRun(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer)
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(20))  # succeeded | failed
+    status: Mapped[str] = mapped_column(String(20))  # succeeded | failed | skipped
+    # Routing (Chapter 9): which part of the route made this call, and why.
+    route_role: Mapped[str | None] = mapped_column(String(20))  # primary | escalation | fallback
+    route_reason: Mapped[str | None] = mapped_column(String(200))
     error: Mapped[str | None] = mapped_column(Text)
     raw_output: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

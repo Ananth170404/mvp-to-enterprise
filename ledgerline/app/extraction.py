@@ -12,7 +12,6 @@ session, and is safe to run twice, because a queue may deliver a job twice:
 If every attempt fails, app.maintenance eventually marks the invoice failed.
 """
 
-import json
 import logging
 import time
 from datetime import UTC
@@ -20,14 +19,14 @@ from decimal import Decimal
 
 from opentelemetry import context as otel_context
 from opentelemetry import trace
-from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app import checks, workflow
+from app import checks, injection, workflow
 from app.config import settings
 from app.db import SessionLocal, set_tenant
 from app.extraction_schema import EXTRACTION_PROMPT, PROMPT_VERSION, ExtractedInvoice, json_schema
 from app.llm import Attachment, LLMError, get_provider
+from app.llm.router import Router
 from app.models import ExtractionRun, Invoice, InvoiceLine, utcnow
 from app.money import to_minor
 from app.observability import extraction_duration, invoices_extracted, llm_cost, llm_duration, llm_token_usage, tracer
@@ -35,7 +34,7 @@ from app.storage import storage
 
 log = logging.getLogger("ledgerline.extraction")
 
-MAX_ATTEMPTS = 3
+RETRIES_PER_MODEL = 1  # then the fallback model (app/llm/router.py)
 
 
 def extract_invoice(
@@ -119,6 +118,10 @@ def _extract(invoice_id: str, expected_version, reclaim_after_seconds, session_f
             outcome = "extraction_failed"
         else:
             apply_extraction(invoice, extracted)
+            # Prompt injection (Chapter 9): what plain code finds in the file, plus
+            # what the model reported. Either makes approval need a written reason.
+            invoice.document_signals = (injection.scan_document(attachment.data, attachment.mime_type)
+                                        + injection.model_signals(extracted.document_instructions))
             checks.run_checks(session, invoice)
             outcome = "needs_review"
         workflow.transition(session, invoice, outcome, actor_id=None)
@@ -133,44 +136,39 @@ def _extract(invoice_id: str, expected_version, reclaim_after_seconds, session_f
 
 
 def _call_model(session: Session, invoice: Invoice, attachment: Attachment) -> ExtractedInvoice | None:
+    """Ask the model route (cheap model, then stronger or fallback), and record
+    every call it made in extraction_runs: cost, latency, role and reason."""
     provider = get_provider()
-    model = settings.llm_model
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        run = ExtractionRun(
+    router = Router(
+        provider, primary=settings.llm_model, escalation=settings.llm_escalation_model,
+        fallback=settings.llm_fallback_model, retries=RETRIES_PER_MODEL,
+        on_call=lambda p, a, model, attempt: _instrumented_call(p, a, model, attempt),
+    )
+    routed = router.extract(attachment)
+    for attempt in routed.attempts:
+        result = attempt.result
+        session.add(ExtractionRun(
             tenant_id=invoice.tenant_id,
             invoice_id=invoice.id,
             provider=provider.name,
-            model=model,
+            model=result.model if result else attempt.model,
             prompt_version=PROMPT_VERSION,
-        )
-        try:
-            result = _instrumented_call(provider, attachment, model, attempt)
-            run.model = result.model
-            run.input_tokens = result.input_tokens
-            run.output_tokens = result.output_tokens
-            run.cost_usd = result.cost_usd
-            run.latency_ms = result.latency_ms
-            run.raw_output = result.text
-            extracted = ExtractedInvoice.model_validate(json.loads(result.text))
-            run.status = "succeeded"
-            session.add(run)
-            session.commit()
-            return extracted
-        except LLMError as exc:
-            run.status, run.error = "failed", str(exc)
-            session.add(run)
-            session.commit()
-            if not exc.retryable or attempt == MAX_ATTEMPTS:
-                return None
-            time.sleep(2**attempt)  # exponential backoff: 2s, 4s
-        except (json.JSONDecodeError, ValidationError) as exc:
-            # The model answered, but not in the agreed shape. Record it and stop:
-            # retrying with the same prompt at temperature 0 rarely helps.
-            run.status, run.error = "failed", f"Invalid model output: {exc}"
-            session.add(run)
-            session.commit()
-            return None
-    return None
+            route_role=attempt.role,
+            route_reason=attempt.reason[:200],
+            input_tokens=result.input_tokens if result else None,
+            output_tokens=result.output_tokens if result else None,
+            cost_usd=result.cost_usd if result else None,
+            latency_ms=result.latency_ms if result else None,
+            raw_output=result.text if result else None,
+            status=attempt.status,
+            error=attempt.error if attempt.extracted is None else
+            ("passed with quality issues: " + ", ".join(attempt.issues) if attempt.issues else None),
+        ))
+    session.commit()
+    if routed.extracted is not None and routed.route != "primary":
+        log.info("Extraction routed", extra={"event": "llm_routed", "invoice_id": invoice.id, "route": routed.route,
+                                             "models": [a.model for a in routed.attempts]})
+    return routed.extracted
 
 
 def _instrumented_call(provider, attachment: Attachment, model: str, attempt: int):
@@ -191,7 +189,7 @@ def _instrumented_call(provider, attachment: Attachment, model: str, attempt: in
             error_type = "retryable" if exc.retryable else "permanent"
             span.set_attribute("error.type", error_type)
             llm_duration.record(time.perf_counter() - started, {**attrs, "error.type": error_type})
-            log.warning("LLM call failed", extra={
+            log.warning("LLM call to %s failed (%s)", model, error_type, extra={
                 "event": "llm_call", "llm_model": model, "llm_error_type": error_type, "attempt": attempt,
                 "duration_ms": round((time.perf_counter() - started) * 1000),
             })

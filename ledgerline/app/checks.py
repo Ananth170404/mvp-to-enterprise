@@ -33,6 +33,7 @@ def run_checks(session: Session, invoice: Invoice) -> list[dict]:
     flags += _vendor(session, invoice)
     flags += _purchase_order(session, invoice)
     flags += _duplicates(session, invoice)
+    flags += _instructions_in_document(invoice)
     invoice.flags = flags
     return flags
 
@@ -110,7 +111,15 @@ def _vendor(session: Session, inv: Invoice) -> list[dict]:
     if vendor is None:
         return [_flag("unknown_vendor", "warning", f"No vendor on file with GSTIN {inv.vendor_tax_id}")]
     inv.vendor_id = vendor.id
+    if inv.vendor_name and _norm(inv.vendor_name) != _norm(vendor.name):
+        # Chapter 9: the name is what a reviewer reads first, so a changed one is worth a look.
+        return [_flag("vendor_name_mismatch", "warning",
+                      f"Vendor on file for GSTIN {inv.vendor_tax_id} is {vendor.name!r}; invoice says {inv.vendor_name!r}")]
     return []
+
+
+def _norm(name: str) -> str:
+    return " ".join(name.lower().replace(".", " ").split())
 
 
 def _purchase_order(session: Session, inv: Invoice) -> list[dict]:
@@ -126,6 +135,12 @@ def _purchase_order(session: Session, inv: Invoice) -> list[dict]:
     flags = []
     if inv.vendor_id and po.vendor_id != inv.vendor_id:
         flags.append(_flag("po_vendor_mismatch", "error", f"PO {po.po_number} belongs to {po.vendor.name}"))
+    elif inv.vendor_id is None and inv.vendor_tax_id and po.vendor and po.vendor.tax_id != inv.vendor_tax_id:
+        # An unknown GSTIN on an invoice for a known vendor's PO: a changed GSTIN is
+        # how invoice fraud usually starts (Chapter 9). Verify it with the vendor.
+        flags.append(_flag("gstin_differs_from_po_vendor", "error",
+                           f"PO {po.po_number} is with {po.vendor.name} (GSTIN {po.vendor.tax_id}), "
+                           f"but the invoice shows GSTIN {inv.vendor_tax_id}"))
     if inv.subtotal_minor is not None and abs(po.total_minor - inv.subtotal_minor) > TOLERANCE_MINOR:
         flags.append(_flag(
             "po_amount_mismatch", "error",
@@ -145,6 +160,17 @@ def _purchase_order(session: Session, inv: Invoice) -> list[dict]:
             f"Invoice has {len(inv.lines)} lines, PO {po.po_number} has {len(po.lines)}",
         ))
     return flags
+
+
+def _instructions_in_document(inv: Invoice) -> list[dict]:
+    signals = inv.document_signals or []
+    if not signals:
+        return []
+    sources = sorted({s["source"].replace("_", " ") for s in signals})
+    sample = signals[0]["text"][:160]
+    return [_flag("possible_prompt_injection", "error",
+                  f"The document contains text that looks like instructions to an AI system ({', '.join(sources)}): "
+                  f"{sample!r}. Check every field against the document itself.")]
 
 
 def _duplicates(session: Session, inv: Invoice) -> list[dict]:

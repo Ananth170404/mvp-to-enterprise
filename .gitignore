@@ -12,6 +12,7 @@ venv/
 
 # Local data
 ledgerline/data/generated/
+ledgerline/data/generated-*/
 ledgerline/data/storage/
 ledgerline/data/eval-results/
 *.db

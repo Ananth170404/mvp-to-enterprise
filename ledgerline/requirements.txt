@@ -132,6 +132,8 @@ pydantic-core==2.50.1
     # via pydantic
 pyjwt==2.15.1
     # via -r requirements.in
+pypdf==7.1.1
+    # via -r requirements.in
 python-dateutil==2.9.0.post0
     # via botocore
 python-multipart==0.0.32

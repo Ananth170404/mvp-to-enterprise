@@ -12,6 +12,11 @@ google-genai
 pydantic
 boto3
 
+# Reading a PDF's text layer ourselves, without a model, to spot prompt
+# injection (Chapter 9). Pure Python; parses untrusted input, so it's bounded
+# (first pages only) and kept up to date by Dependabot.
+pypdf
+
 # Sign-in (Chapter 7): OpenID Connect against Cognito (AWS) or Keycloak (local).
 # httpx fetches the provider's discovery document, keys and tokens; PyJWT
 # verifies the ID token's signature and claims.
