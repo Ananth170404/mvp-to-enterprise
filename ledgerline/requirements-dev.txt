@@ -15,6 +15,7 @@ annotated-types==0.8.0
 anyio==4.15.1
     # via
     #   -c requirements.txt
+    #   fastapi
     #   google-genai
     #   httpx
     #   httpx2
@@ -28,19 +29,21 @@ attrs==26.1.0
     #   referencing
 boolean-py==5.0
     # via license-expression
-boto3==1.43.118
+boto3==1.44.17
     # via
     #   -c requirements.txt
     #   -r requirements.in
     #   moto
-botocore==1.43.118
+botocore==1.44.21
     # via
     #   -c requirements.txt
     #   boto3
     #   moto
     #   s3transfer
-cachecontrol==0.14.4
-    # via pip-audit
+cachecontrol[filecache]==0.14.4
+    # via
+    #   cachecontrol
+    #   pip-audit
 certifi==2026.10.23
     # via
     #   -c requirements.txt
@@ -75,15 +78,15 @@ distro==1.9.0
     # via
     #   -c requirements.txt
     #   google-genai
-faker==40.43.0
+faker==40.63.0
     # via -r requirements-dev.in
-fastapi==0.162.0
+fastapi==0.165.0
     # via
     #   -c requirements.txt
     #   -r requirements.in
 filelock==4.2.4
     # via cachecontrol
-google-auth==2.62.0
+google-auth[requests]==2.62.0
     # via
     #   -c requirements.txt
     #   google-genai
@@ -109,7 +112,7 @@ httpcore2==2.18.1
     # via
     #   -c requirements.txt
     #   httpx2
-httpx==0.28.1
+httpx==0.29.0
     # via
     #   -c requirements.txt
     #   -r requirements-dev.in
@@ -169,7 +172,7 @@ mcp-types==2.3.0
     #   mcp
 mdurl==0.1.2
     # via markdown-it-py
-moto==5.2.4
+moto[s3]==5.2.6
     # via -r requirements-dev.in
 msgpack==1.2.3
     # via cachecontrol
@@ -184,7 +187,7 @@ opentelemetry-api==1.45.2
     #   opentelemetry-instrumentation-httpx
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
-opentelemetry-exporter-http-transport==0.66b2
+opentelemetry-exporter-http-transport[requests]==0.66b2
     # via
     #   -c requirements.txt
     #   opentelemetry-exporter-otlp-proto-http
@@ -242,8 +245,6 @@ pillow==13.0.0
     # via
     #   -r requirements-dev.in
     #   reportlab
-pip==26.2.2
-    # via pip-api
 pip-api==0.0.35
     # via pip-audit
 pip-audit==2.10.1
@@ -259,11 +260,11 @@ protobuf==7.36.2
     #   -c requirements.txt
     #   googleapis-common-protos
     #   opentelemetry-proto
-psycopg==3.3.6
+psycopg[binary]==3.3.9
     # via
     #   -c requirements.txt
     #   -r requirements.in
-psycopg-binary==3.3.6
+psycopg-binary==3.3.9
     # via
     #   -c requirements.txt
     #   psycopg
@@ -283,7 +284,7 @@ pycparser==3.12
     # via
     #   -c requirements.txt
     #   cffi
-pydantic==2.14.1
+pydantic==2.14.4
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -291,7 +292,7 @@ pydantic==2.14.1
     #   google-genai
     #   mcp
     #   mcp-types
-pydantic-core==2.50.1
+pydantic-core==2.50.5
     # via
     #   -c requirements.txt
     #   pydantic
@@ -299,26 +300,26 @@ pygments==2.21.0
     # via
     #   pytest
     #   rich
-pyjwt==2.15.1
+pyjwt[crypto]==2.15.1
     # via
     #   -c requirements.txt
     #   -r requirements.in
     #   mcp
 pyparsing==3.3.3
     # via pip-requirements-parser
-pypdf==7.1.1
+pypdf==7.2.0
     # via
     #   -c requirements.txt
     #   -r requirements.in
-pypdfium2==5.14.0
+pypdfium2==5.15.2
     # via -r requirements-dev.in
-pytest==9.1.1
+pytest==9.2.0
     # via -r requirements-dev.in
 python-dateutil==2.9.0.post0
     # via
     #   -c requirements.txt
     #   botocore
-python-multipart==0.0.32
+python-multipart==0.0.34
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -332,7 +333,7 @@ referencing==0.37.0
     #   -c requirements.txt
     #   jsonschema
     #   jsonschema-specifications
-reportlab==5.1.0
+reportlab==5.1.3
     # via -r requirements-dev.in
 requests==2.34.2
     # via
@@ -354,7 +355,7 @@ rpds-py==2026.9.1
     #   -c requirements.txt
     #   jsonschema
     #   referencing
-ruff==0.17.2
+ruff==0.17.6
     # via -r requirements-dev.in
 s3transfer==0.19.3
     # via
@@ -374,7 +375,7 @@ sniffio==1.3.1
     #   google-genai
 sortedcontainers==2.4.0
     # via cyclonedx-python-lib
-sqlalchemy==2.1.6
+sqlalchemy==2.1.9
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -437,7 +438,7 @@ urllib3==2.8.0
     #   requests
     #   responses
     #   sentry-sdk
-uvicorn==0.54.0
+uvicorn==0.55.0
     # via
     #   -c requirements.txt
     #   -r requirements.in
