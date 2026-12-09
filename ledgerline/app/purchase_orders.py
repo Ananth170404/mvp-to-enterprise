@@ -37,6 +37,9 @@ def import_csv(session: Session, tenant_id: str, actor_id: str | None, text: str
     for po_number, rows in rows_by_po.items():
         first = rows[0]
         vendor = _get_or_create_vendor(session, tenant_id, first["vendor_gstin"].strip().upper(), first["vendor_name"].strip())
+        email = (first.get("vendor_email") or "").strip().lower()  # optional column (Chapter 10)
+        if email and "@" in email:
+            vendor.contact_email = email[:320]
         currency = first["currency"].strip().upper() or "INR"
         po = session.scalar(
             select(PurchaseOrder).where(PurchaseOrder.tenant_id == tenant_id, PurchaseOrder.po_number == po_number)

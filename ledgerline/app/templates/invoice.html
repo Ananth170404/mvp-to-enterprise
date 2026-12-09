@@ -97,6 +97,26 @@
     </form>
     {% endif %}
 
+    {% if invoice.status == "needs_review" or agent_runs %}
+    <div class="card">
+      <h2>Exception agent</h2>
+      {% for r in agent_runs %}
+        <div class="row spread mb-8">
+          <a href="/agent-runs/{{ r.id }}">{{ r.created_at.strftime("%d %b %H:%M") }} · {{ r.model }}</a>
+          <span class="status {{ r.status }}">{{ r.status.replace("_", " ") }}</span>
+        </div>
+        {% if r.outcome %}<div class="flag info"><strong>{{ r.outcome.recommendation }}</strong>: {{ r.outcome.summary }}</div>{% endif %}
+      {% endfor %}
+      {% if invoice.status == "needs_review" and invoice.flags and not agent_active %}
+      <form method="post" action="/invoices/{{ invoice.id }}/agent"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <p class="muted">The agent looks into the flags with read-only tools and recommends what to do. It can propose
+          a correction or a vendor email; nothing happens unless you approve it.</p>
+        <button class="secondary" type="submit">Investigate with the agent</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+
     {% if invoice.extraction_runs %}
     <div class="card">
       <h2>Model calls</h2>

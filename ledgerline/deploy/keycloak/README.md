@@ -25,3 +25,22 @@ happens when a real company moves to a new identity provider. The fix there is
 Keycloak's admin console: http://localhost:8180/admin (user `admin`, password
 `admin`, local only). The realm is re-imported only when Keycloak's data is
 empty: after changing this file, `docker compose down -v` or delete the realm.
+
+## MCP clients (Chapter 10)
+
+Two more clients let command-line tools and AI agents sign in to Ledgerline's
+MCP server (`app/mcp_server.py`, port 8008) with the OAuth 2.0 device flow:
+the tool shows a code, you open a Keycloak page in your browser, sign in, and
+the tool gets an access token. Both are public clients (no secret: they run on
+people's machines), and both add the audience `ledgerline-mcp` to their access
+tokens, which is what the MCP server checks.
+
+| Client | Allowed on the MCP server (`MCP_CLIENTS`) |
+|---|---|
+| `ledgerline-mcp-cli` | everything it offers: lookups and starting agent runs |
+| `ledgerline-mcp-readonly` | lookups only |
+
+To pick up changes to this file without losing anything else: `docker compose
+up -d --force-recreate keycloak`. Keycloak's development mode keeps its data
+inside the container, so a new container imports the realm again; the fixed
+user IDs keep everyone's links to Ledgerline.

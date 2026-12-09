@@ -20,10 +20,11 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app import audit, auth, checks, jobs, queries, security, workflow
+from app.agent import runner as agent_runner
 from app.auth import COOKIE, STATE_COOKIE, CurrentUser, LoginRequired, SignInFailed, current_user
 from app.config import settings
 from app.db import engine, get_session
-from app.models import AuditEvent, Document, Invoice, User
+from app.models import AgentRun, AuditEvent, Document, Invoice, User
 from app.money import fmt, qty, to_minor
 from app.observability import (
     configure_logging,
@@ -351,6 +352,9 @@ def show_invoice(
         .order_by(AuditEvent.created_at)
     ).all()
     actor_names = {u.id: u.name for u in session.scalars(select(User).where(User.tenant_id == user.tenant_id))}
+    agent_runs = session.scalars(select(AgentRun).where(AgentRun.tenant_id == user.tenant_id,
+                                                        AgentRun.invoice_id == invoice.id)
+                                 .order_by(AgentRun.created_at.desc()).limit(5)).all()
     return templates.TemplateResponse(
         request,
         "invoice.html",
@@ -358,6 +362,8 @@ def show_invoice(
             "user": user, "invoice": invoice, "events": events, "actor_names": actor_names,
             "has_errors": checks.has_errors(invoice), "message": request.query_params.get("message"),
             "processing": invoice.status in {"uploaded", "extracting"},
+            "agent_runs": agent_runs,
+            "agent_active": any(r.status in ACTIVE_RUN_STATUSES for r in agent_runs),
         },
     )
 
@@ -477,6 +483,73 @@ def reextract_invoice(
         raise HTTPException(status_code=409, detail=f"Cannot re-extract an invoice that is {invoice.status}")
     jobs.enqueue_extraction(invoice)
     return RedirectResponse(f"/invoices/{invoice_id}?message=Re-extraction+queued", status_code=303)
+
+
+# ---------------------------------------------------------------- the exception agent (Chapter 10)
+
+ACTIVE_RUN_STATUSES = {"queued", "running", "waiting_for_approval"}
+
+
+def get_run(session: Session, user: CurrentUser, run_id: str) -> AgentRun:
+    run = session.scalar(select(AgentRun).where(AgentRun.id == run_id, AgentRun.tenant_id == user.tenant_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Agent run not found")
+    return run
+
+
+@app.post("/invoices/{invoice_id}/agent")
+def start_agent(invoice_id: str, user: CurrentUser = Depends(current_user), session: Session = Depends(get_session)):
+    invoice = get_invoice(session, user, invoice_id)
+    if invoice.status != "needs_review":
+        raise HTTPException(status_code=409, detail="The agent only investigates invoices in review")
+    active = session.scalar(select(AgentRun).where(AgentRun.tenant_id == user.tenant_id, AgentRun.invoice_id == invoice.id,
+                                                   AgentRun.status.in_(ACTIVE_RUN_STATUSES)))
+    if active:
+        return RedirectResponse(f"/agent-runs/{active.id}", status_code=303)
+    security.rate_limit(session, "agent", user.id)
+    run = agent_runner.start_run(session, invoice, user.id, via="web")
+    session.commit()
+    try:
+        agent_runner.enqueue(run)
+    except Exception:
+        log.exception("Could not queue agent run %s", run.id)
+    return RedirectResponse(f"/agent-runs/{run.id}", status_code=303)
+
+
+@app.get("/agent-runs/{run_id}", response_class=HTMLResponse)
+def show_agent_run(request: Request, run_id: str, user: CurrentUser = Depends(current_user),
+                   session: Session = Depends(get_session)):
+    run = get_run(session, user, run_id)
+    return templates.TemplateResponse(request, "agent_run.html", {
+        "user": user, "run": run, "message": request.query_params.get("message")})
+
+
+@app.post("/agent-runs/{run_id}/proposals/{proposal_id}")
+def decide_proposal(run_id: str, proposal_id: str, decision: str = Form(...), note: str = Form(""),
+                    user: CurrentUser = Depends(current_user), session: Session = Depends(get_session)):
+    run = get_run(session, user, run_id)
+    proposal = next((p for p in run.proposals if p.id == proposal_id), None)
+    if proposal is None or decision not in {"approve", "reject"}:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    try:
+        requeued = agent_runner.decide(session, proposal, user.id, user.can_approve, decision == "approve", note)
+    except agent_runner.DecisionError as exc:
+        session.rollback()
+        return RedirectResponse(f"/agent-runs/{run_id}?message={quote_plus(str(exc))}", status_code=303)
+    if requeued:
+        try:
+            agent_runner.enqueue(run)
+        except Exception:
+            log.exception("Could not queue agent run %s", run.id)
+    msg = "Decision recorded; the agent continues" if requeued else "Decision recorded"
+    return RedirectResponse(f"/agent-runs/{run_id}?message={quote_plus(msg)}", status_code=303)
+
+
+@app.post("/agent-runs/{run_id}/stop")
+def stop_agent_run(run_id: str, user: CurrentUser = Depends(current_user), session: Session = Depends(get_session)):
+    run = get_run(session, user, run_id)
+    agent_runner.stop(session, run, user.id)
+    return RedirectResponse(f"/agent-runs/{run_id}?message=Stop+requested", status_code=303)
 
 
 # ---------------------------------------------------------------- purchase orders

@@ -51,3 +51,9 @@ hr.spaced { margin: 24px 0; }
 .h2-small { font-size: 16px; }
 label.choice { color: inherit; font-size: 15px; }
 
+
+/* Chapter 10: agent runs */
+.status.succeeded, .status.ok { background: #e3f3ea; color: var(--ok); }
+.status.failed, .status.error, .status.refused { background: #fbe9e7; color: var(--err); }
+.status.waiting_for_approval, .status.waiting, .status.stopped, .status.pending { background: #fdf2e0; color: var(--warn); }
+pre.wrap { white-space: pre-wrap; font: inherit; background: #fafbfc; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }

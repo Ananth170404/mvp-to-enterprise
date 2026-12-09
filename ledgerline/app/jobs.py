@@ -41,6 +41,7 @@ from app.models import Invoice
 log = logging.getLogger("ledgerline.jobs")
 
 EXTRACT_INVOICE = "extract_invoice"
+AGENT_RUN = "agent_run"  # Chapter 10: run (or continue) an exception-agent run
 
 
 class PoisonMessage(Exception):
@@ -104,6 +105,14 @@ def run(body: str, carrier: dict[str, str], attempt: int) -> None:
                 # (worker killed, crashed). Allow taking over its "extracting".
                 reclaim_after_seconds=settings.job_visibility_seconds if attempt > 1 else None,
             )
+        finally:
+            otel_context.detach(token)
+    elif job_type == AGENT_RUN:
+        from app.agent import runner
+
+        token = otel_context.attach(propagate.extract(carrier))
+        try:
+            runner.execute(job["run_id"], tenant_id=job.get("tenant_id"), attempt=attempt)
         finally:
             otel_context.detach(token)
     else:

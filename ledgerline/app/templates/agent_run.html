@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Agent run · Ledgerline{% endblock %}
+{% block head %}{% if run.status in ["queued", "running"] %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+<p><a href="/invoices/{{ run.invoice_id }}">← Invoice {{ run.invoice.invoice_number or "" }}</a></p>
+<div class="row spread mb-12">
+  <h1 class="m-0">Exception agent</h1>
+  <span class="status {{ run.status }}">{{ run.status.replace("_", " ") }}</span>
+</div>
+{% if message %}<div class="msg">{{ message }}</div>{% endif %}
+
+<div class="grid two">
+  <div>
+    {% if run.outcome %}
+    <div class="card">
+      <h2>Recommendation: {{ run.outcome.recommendation }}</h2>
+      <p>{{ run.outcome.summary }}</p>
+      {% if run.outcome.reasons %}<ul>{% for r in run.outcome.reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+      <p class="muted">The agent can't approve or reject. Decide on the invoice page.</p>
+    </div>
+    {% endif %}
+    {% if run.stop_reason %}<div class="card"><h2>Stopped</h2><div class="flag warning">{{ run.stop_reason }}</div></div>{% endif %}
+    {% if run.error %}<div class="card"><h2>Failed</h2><div class="flag error">{{ run.error[:500] }}</div></div>{% endif %}
+
+    {% for p in run.proposals %}
+    <div class="card">
+      <h2>{{ "Correction" if p.kind == "field_correction" else "Email to vendor" }} <span class="status {{ p.status }}">{{ p.status }}</span></h2>
+      {% if p.kind == "field_correction" %}
+        <p><strong>{{ p.payload.field }}</strong>: {{ p.payload["from"] or "—" }} → <strong>{{ p.payload.to }}</strong></p>
+        <p class="muted">Evidence: {{ p.payload.evidence }}</p>
+      {% else %}
+        <p class="muted">To {{ p.payload.to }} ({{ p.payload.vendor }}) · the address on file; the agent can't choose it.</p>
+        <p><strong>{{ p.payload.subject }}</strong></p>
+        <pre class="wrap">{{ p.payload.body }}</pre>
+      {% endif %}
+      {% if p.status == "pending" and run.status == "waiting_for_approval" %}
+      <form method="post" action="/agent-runs/{{ run.id }}/proposals/{{ p.id }}"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <label>Note (optional)</label><input type="text" name="note">
+        <p class="row"><button type="submit" name="decision" value="approve">Approve</button>
+          <button class="danger" type="submit" name="decision" value="reject">Reject</button></p>
+      </form>
+      {% elif p.decision_note %}<p class="muted">Note: {{ p.decision_note }}</p>{% endif %}
+    </div>
+    {% endfor %}
+
+    <div class="card">
+      <h2>Budget</h2>
+      <table><tbody>
+        <tr><td>Model calls</td><td class="num">{{ run.steps }} of {{ run.max_steps }}</td></tr>
+        <tr><td>Cost</td><td class="num">${{ "%.5f"|format(run.cost_usd|float) }} of ${{ "%.2f"|format(run.max_cost_usd|float) }}</td></tr>
+        <tr><td>Working time</td><td class="num">{{ (run.active_ms / 1000)|round(1) }} s of {{ run.max_seconds }} s</td></tr>
+        <tr><td>Tokens in / out</td><td class="num">{{ run.input_tokens }} / {{ run.output_tokens }}</td></tr>
+        <tr><td>Picked up by a worker</td><td class="num">{{ run.attempts }} time(s)</td></tr>
+        <tr><td>Model · prompt</td><td class="num">{{ run.provider }}/{{ run.model }} · {{ run.prompt_version }}</td></tr>
+      </tbody></table>
+      {% if run.status in ["queued", "running", "waiting_for_approval"] %}
+      <form method="post" action="/agent-runs/{{ run.id }}/stop"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <p><button class="danger" type="submit">Stop this run</button></p>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Trace</h2>
+    <table>
+      <thead><tr><th>#</th><th>Step</th><th>Details</th></tr></thead>
+      <tbody>
+      {% for s in run.step_log %}
+        <tr><td class="muted">{{ s.seq }}</td>
+            <td class="nowrap"><span class="status {{ s.status }}">{{ s.kind }}</span> {{ s.name }}</td>
+            <td>{% if s.args %}<code>{{ s.args|tojson }}</code>{% endif %}
+                {% if s.result %}<div class="muted">{{ (s.result|tojson)[:400] }}</div>{% endif %}
+                {% if s.kind == "model" %}<div class="muted">{{ s.input_tokens or 0 }}/{{ s.output_tokens or 0 }} tokens · {{ s.latency_ms or 0 }} ms{% if s.cost_usd is not none %} · ${{ "%.5f"|format(s.cost_usd|float) }}{% endif %}</div>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

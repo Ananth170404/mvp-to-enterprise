@@ -72,6 +72,18 @@ docker compose run --rm --no-deps api python -m scripts.run_evals --provider gem
 
 `a>b` is the production route: `a` first, `b` when `a`'s answer fails the quality checks or `a` can't answer (`app/llm/router.py`). `--faults "gemini-3.5-flash-lite:503"` makes a model fail on purpose, to see the fallback.
 
+## The exception agent and the MCP server (Chapter 10)
+
+On an invoice in review, **Investigate with the agent** starts a run: it looks up the purchase order, the vendor and similar invoices with read-only tools, may propose a correction or a vendor email (you approve or reject them on the run's page), and finishes with a recommendation. With `LLM_PROVIDER=fake` it's a fixed checklist; with `gemini` it's `AGENT_MODEL`.
+
+```bash
+docker compose run --rm --no-deps api python -m scripts.run_agent_evals                       # harness check, free
+docker compose run --rm --no-deps api python -m scripts.run_agent_evals --provider gemini --repeat 3
+docker compose run --rm api python -m scripts.mcp_client --start                              # MCP: sign in, call tools
+```
+
+The MCP server runs at `http://localhost:8008/mcp` (OAuth bearer tokens from Keycloak; see `deploy/keycloak/README.md`).
+
 ## Operational tasks
 
 ```bash

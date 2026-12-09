@@ -100,6 +100,9 @@ class Vendor(Base):
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
     name: Mapped[str] = mapped_column(String(300))
     tax_id: Mapped[str | None] = mapped_column(String(20))
+    # Where vendor emails go (Chapter 10). The exception agent can draft an
+    # email but never choose its recipient: it always goes here, after approval.
+    contact_email: Mapped[str | None] = mapped_column(String(320))
 
 
 class PurchaseOrder(Base):
@@ -262,3 +265,91 @@ class RateLimit(Base):
     window_start: Mapped[int] = mapped_column(BigInteger, primary_key=True)  # Unix seconds
     count: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ---------------------------------------------------------------- agents (Chapter 10)
+
+
+class AgentRun(Base):
+    """One run of the exception agent on one invoice. Checkpointed after every
+    step (history, counters), so a crashed worker's run resumes where it was;
+    paused while a person decides on its proposals."""
+
+    __tablename__ = "agent_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"), index=True)
+    started_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    via: Mapped[str] = mapped_column(String(20), default="web")  # web | mcp | eval
+    # queued | running | waiting_for_approval | succeeded | failed | stopped
+    status: Mapped[str] = mapped_column(String(30), default="queued", index=True)
+    provider: Mapped[str] = mapped_column(String(30))
+    model: Mapped[str] = mapped_column(String(100))
+    prompt_version: Mapped[str] = mapped_column(String(30))
+    steps: Mapped[int] = mapped_column(Integer, default=0)            # model calls made
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=0)
+    active_ms: Mapped[int] = mapped_column(Integer, default=0)        # time running, not waiting for people
+    max_steps: Mapped[int] = mapped_column(Integer)
+    max_cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6))
+    max_seconds: Mapped[int] = mapped_column(Integer)
+    history: Mapped[list] = mapped_column(JSON, default=list)         # the conversation, as the model API wants it
+    pending: Mapped[list | None] = mapped_column(JSON)                # tool results waiting on people's decisions
+    outcome: Mapped[dict | None] = mapped_column(JSON)                # the agent's final recommendation
+    stop_reason: Mapped[str | None] = mapped_column(String(200))
+    error: Mapped[str | None] = mapped_column(Text)
+    lease_owner: Mapped[str | None] = mapped_column(String(100))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)         # times a worker picked it up
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    invoice: Mapped[Invoice] = relationship()
+    step_log: Mapped[list["AgentStep"]] = relationship(order_by="AgentStep.seq", back_populates="run")
+    proposals: Mapped[list["AgentProposal"]] = relationship(order_by="AgentProposal.created_at", back_populates="run")
+
+
+class AgentStep(Base):
+    """Everything the agent did, in order: model calls, tool calls, guardrail
+    interventions and people's decisions. The trace that evals and reviewers read."""
+
+    __tablename__ = "agent_steps"
+    __table_args__ = (UniqueConstraint("run_id", "seq"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(20))       # model | tool | guardrail | decision
+    name: Mapped[str] = mapped_column(String(100))
+    args: Mapped[dict | None] = mapped_column(JSON)
+    result: Mapped[dict | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20))     # ok | error | refused | waiting
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    run: Mapped[AgentRun] = relationship(back_populates="step_log")
+
+
+class AgentProposal(Base):
+    """Something the agent wants done. Nothing happens until a person approves it."""
+
+    __tablename__ = "agent_proposals"
+    __table_args__ = (UniqueConstraint("run_id", "call_id"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id"), index=True)
+    invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"))
+    call_id: Mapped[str] = mapped_column(String(100))   # the model's tool call this answers
+    kind: Mapped[str] = mapped_column(String(30))       # field_correction | vendor_email
+    payload: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | approved | rejected
+    decided_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    run: Mapped[AgentRun] = relationship(back_populates="proposals")

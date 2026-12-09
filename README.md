@@ -33,7 +33,7 @@ Developers who can build an MVP and want to understand what comes next: reliabil
 | 7 | [Auth, identity and multi-tenancy](guide/07-auth-identity-multitenancy.md) — and part 2: [Auth and tenancy in practice](guide/07b-auth-demos.md) | Draft |
 | 8 | [Security](guide/08-security.md) — and part 2: [Security in practice](guide/08b-security-demos.md) | Draft |
 | 9 | [LLMs in production](guide/09-llms-in-production.md) — and part 2: [LLMs in practice](guide/09b-llm-demos.md) | Draft |
-| 10 | Agentic workflows in production | Planned |
+| 10 | [Agentic workflows in production](guide/10-agentic-workflows.md) — and part 2: [Agents in practice](guide/10b-agent-demos.md) | Draft |
 | 11 | Reliability and scale | Planned |
 | 12 | Cost and pricing | Planned |
 | 13 | Enterprise readiness | Planned |

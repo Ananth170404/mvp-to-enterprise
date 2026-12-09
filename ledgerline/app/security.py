@@ -178,6 +178,8 @@ def client_ip(request: Request) -> str:
 LIMITS = {
     "signin": (30, 600),     # sign-in attempts per address per 10 minutes
     "upload": (120, 3600),   # uploads per user per hour
+    "agent": (30, 3600),     # agent runs per user per hour (Chapter 10: each costs model calls)
+    "mcp": (600, 3600),      # MCP tool calls per user per hour (software calls fast)
 }
 
 

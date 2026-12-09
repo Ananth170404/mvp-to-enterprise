@@ -33,3 +33,7 @@ opentelemetry-sdk
 opentelemetry-exporter-otlp-proto-http
 opentelemetry-instrumentation-httpx>=0.66b2
 sentry-sdk
+
+# Ledgerline's MCP server (Chapter 10): the official Python SDK, protocol
+# version 2026-07-28 (stateless Streamable HTTP, OAuth resource server).
+mcp

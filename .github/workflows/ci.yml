@@ -62,6 +62,7 @@ jobs:
         run: |
           python -m scripts.generate_invoices --count 30 --seed 7
           python -m scripts.run_evals --provider fake --min-accuracy 1.0
+          python -m scripts.run_agent_evals --provider fake --repeat 2 --min-pass 1.0
 
   migrations:
     name: Migrations on real Postgres

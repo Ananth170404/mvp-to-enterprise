@@ -114,6 +114,12 @@ class Vendor:
     number_style: int
     layout: int
 
+    @property
+    def email(self) -> str:
+        """Accounts contact on file (Chapter 10: the only address the agent can write to)."""
+        slug = "".join(ch for ch in self.name.lower() if ch.isalnum())[:24]
+        return f"accounts@{slug}.example"
+
 
 @dataclass
 class Line:
@@ -605,11 +611,12 @@ def write(out: Path, invoices: list[Invoice], pos: dict, seed: int) -> None:
 
     with (out / "purchase_orders.csv").open("w", newline="") as fh:
         writer = csv.writer(fh)
-        writer.writerow(["po_number", "vendor_gstin", "vendor_name", "currency", "description", "quantity", "unit_price"])
+        writer.writerow(["po_number", "vendor_gstin", "vendor_name", "currency", "description", "quantity", "unit_price",
+                         "vendor_email"])
         for po_number, (vendor, lines) in pos.items():
             for line in lines:
                 writer.writerow([po_number, vendor.gstin, vendor.name, "INR", line.description,
-                                 f"{line.quantity.normalize():f}", f"{line.unit_price:.2f}"])
+                                 f"{line.quantity.normalize():f}", f"{line.unit_price:.2f}", vendor.email])
 
 
 def main() -> None:

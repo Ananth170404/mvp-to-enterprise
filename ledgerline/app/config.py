@@ -95,6 +95,18 @@ class Settings:
     llm_fallback_model: str = ""
     llm_timeout_seconds: int = 120
     llm_faults: str = ""  # development only: injected failures (app/llm/faults.py)
+    # The exception agent (Chapter 10): which model, and the hard limits on one run.
+    agent_model: str = "gemini-3.8-flash"
+    agent_max_steps: int = 12
+    agent_max_cost_usd: str = "0.05"
+    agent_max_seconds: int = 180
+    # The MCP server (Chapter 10): its public URL, the audience its access tokens
+    # must carry, and which OAuth clients may call which tools ("client:full|read").
+    mcp_public_url: str = "http://localhost:8008/mcp"
+    mcp_audience: str = "ledgerline-mcp"
+    mcp_clients: str = "ledgerline-mcp-cli:full,ledgerline-mcp-readonly:read"
+    mcp_authorization_server: str = "http://localhost:8180/realms/ledgerline"  # the token issuer clients use
+    mcp_allowed_hosts: str = "localhost:*,127.0.0.1:*,mcp:*"  # Host headers the MCP server answers
     # Background jobs (Chapter 6). "sqs": the app puts a message on a queue and
     # app.worker does the work. "inline": the job runs immediately, in the same
     # process (tests, and running the app without Docker).
@@ -134,6 +146,15 @@ def load_settings() -> Settings:
         llm_fallback_model=os.getenv("LLM_FALLBACK_MODEL", "gemini-3.8-flash"),
         llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "120")),
         llm_faults=os.getenv("LLM_FAULTS", ""),
+        agent_model=os.getenv("AGENT_MODEL", "gemini-3.8-flash"),
+        agent_max_steps=int(os.getenv("AGENT_MAX_STEPS", "12")),
+        agent_max_cost_usd=os.getenv("AGENT_MAX_COST_USD", "0.05"),
+        agent_max_seconds=int(os.getenv("AGENT_MAX_SECONDS", "180")),
+        mcp_public_url=os.getenv("MCP_PUBLIC_URL", "http://localhost:8008/mcp"),
+        mcp_audience=os.getenv("MCP_AUDIENCE", "ledgerline-mcp"),
+        mcp_clients=os.getenv("MCP_CLIENTS", "ledgerline-mcp-cli:full,ledgerline-mcp-readonly:read"),
+        mcp_authorization_server=os.getenv("MCP_AUTHORIZATION_SERVER", "http://localhost:8180/realms/ledgerline"),
+        mcp_allowed_hosts=os.getenv("MCP_ALLOWED_HOSTS", "localhost:*,127.0.0.1:*,mcp:*"),
         dev_login=_bool(os.getenv("DEV_LOGIN"), default=True),
         oidc_discovery_url=os.getenv("OIDC_DISCOVERY_URL") or None,
         oidc_client_id=os.getenv("OIDC_CLIENT_ID") or None,

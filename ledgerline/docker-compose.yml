@@ -138,6 +138,26 @@ services:
     volumes:
       - ./deploy/keycloak/ledgerline-realm.json:/opt/keycloak/data/import/ledgerline-realm.json:ro
 
+  # Ledgerline's MCP server (Chapter 10): tools for outside AI agents, behind
+  # OAuth. Same image as the API, its own process and port: its own attack
+  # surface, scaled and rate-limited separately. http://localhost:8008/mcp
+  mcp:
+    <<: *app
+    command: ["uvicorn", "app.mcp_server:app", "--host", "0.0.0.0", "--port", "8008", "--no-server-header"]
+    environment:
+      <<: *app-environment
+      OTEL_SERVICE_NAME: ledgerline-mcp
+    ports:
+      - "8008:8008"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      elasticmq:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    restart: unless-stopped
+
   # An SQS-compatible queue server for development.
   elasticmq:
     image: softwaremill/elasticmq-native:1.7.1
