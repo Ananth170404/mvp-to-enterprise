@@ -60,25 +60,17 @@ It worked as designed on the first try. The eval traces (10B.4) show the typical
 
 ## 10B.3 Demo B: durable runs and pauses
 
-**Cost:** nothing (fake agent, slowed down so there's time to interrupt it).
+**Cost:** nothing. Locally the fake agent already takes 10 s per model turn (`FAKE_LLM_DELAY_SECONDS` in `docker-compose.yml`), which leaves time to interrupt it, and the queue hands a job out again 30 s after a worker stops extending it (`JOB_VISIBILITY_SECONDS`, 120 s on AWS).
 
 ```powershell
-# Slow the fake agent down: each model turn takes 5 s
-Add-Content .env "`nFAKE_LLM_DELAY_SECONDS=5"
-docker compose up -d
-
 # Start a run from an invoice page. When two or three steps are on the run page:
 docker compose kill worker
 Start-Sleep 10
 docker compose up -d worker
 
-# The queue redelivers the job once its visibility timeout (120 s) has passed
-Start-Sleep 150
+# The queue redelivers the job once its 30 s visibility timeout has passed
+Start-Sleep 60
 docker compose logs worker --since 5m | Select-String "Resuming|agent_"
-
-# Afterwards, take the delay out again
-(Get-Content .env) -replace 'FAKE_LLM_DELAY_SECONDS=5', '' | Set-Content .env -Encoding UTF8
-docker compose up -d
 ```
 
 **Results:**
@@ -230,7 +222,7 @@ Local Keycloak users and passwords are in [`deploy/keycloak/README.md`](../ledge
 | Every eval run "not scored: … 402 … prepayment credits are depleted" | No credit on the paid key | Top up in AI Studio, or use a free key (synthetic data only) |
 | "not scored: … 429" | Rate limit | Raise `--sleep`; fewer cases with `--only` |
 | Only the first repeat passes | State shared between repeats | Update `run_agent_evals.py` (it restores each invoice); check with `--provider fake --repeat 2` |
-| Run stuck in "running" after a worker crash | The lease hasn't expired yet | Wait for the queue's visibility timeout (120 s); the job comes back and resumes |
+| Run stuck in "running" after a worker crash | The job is still hidden in the queue | Wait for the visibility timeout (30 s locally, 120 s on AWS); the job comes back and resumes |
 | Run stays "waiting for approval" | A proposal is undecided | Decide every proposal on the run page |
 | "Step budget reached" on ordinary invoices | Budget too low, or the agent repeating itself | Read the trace; check `AGENT_MAX_STEPS` |
 | Cost slightly above `AGENT_MAX_COST_USD` | Checked between steps | Expected, by up to one call |
