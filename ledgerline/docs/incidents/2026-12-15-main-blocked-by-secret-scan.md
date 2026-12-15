@@ -4,7 +4,7 @@
 |---|---|
 | Date | 2026-12-15 |
 | Severity | 3: no customer impact; nothing could be built or deployed |
-| Duration | from 17:00 UTC (first failed run) until the fix's CI run passed |
+| Duration | 44 minutes: 17:00 UTC (first failed run) to 17:44 (the fix's secret scan passed) |
 | Detected by | the delivery metrics (`scripts/dora.py`): the last pushes had no deployment at all; their CI runs had failed earlier, at "Scan for committed secrets" |
 | Impact | Chapter 13 (and the AWS changes after it) never built; a real fix would have been blocked the same way |
 
@@ -23,7 +23,8 @@ reviewed.
 - 2026-12-15 17:25  The next push (`de05132`, AWS changes) fails the same way
 - 2026-12-15 17:38  Found while building the delivery metrics; reproduced locally with gitleaks 8.30.1: 2 findings, `generic-api-key`, `app/keys.py` lines 32-33
 - 2026-12-15 17:40  Fix: keys derived with SHA-256 of a fixed label; the two findings in `a535005` listed in `.gitleaksignore`; local scan: no leaks found
-- (fix pushed; CI passes: see the guide, 14B)
+- 2026-12-15 17:43  Fix pushed (`d113c25`). 17:44: "Secrets, dependencies and infrastructure" passes; lint, tests, migrations, build and signing pass. (Its staging deploy then failed for a different reason: the database was stopped. See the other 15 December postmortem)
+- 2026-12-15 18:22  Chapter 14 pushed (`ae52367`): all checks pass
 
 ## What went wrong, and why
 

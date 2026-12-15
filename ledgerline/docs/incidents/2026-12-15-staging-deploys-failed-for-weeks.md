@@ -31,6 +31,9 @@ From GitHub's deployment records (`python scripts/dora.py --repo Ananth170404/mv
 - 2026-12-15 06:53  Chapter 11 deploys: first success in 22.9 days
 - 2026-12-15 07:49  Chapter 11's guide fails again (database stopped)
 - 2026-12-15 17:30  Found: the delivery metrics show 52% change fail rate, every failure at one step
+- 2026-12-15 17:46  `d113c25` fails the same way, after waiting 3 min 41 s for the migration
+- 2026-12-15 18:24  `ae52367` (Chapter 14, with the database check) fails in 22 s with "Not deployed: the
+  database ledgerline-staging is 'stopped' (paused?)". Total by then: 14 of 25 failed, 6 of them guide-only
 
 ## What went wrong, and why
 
