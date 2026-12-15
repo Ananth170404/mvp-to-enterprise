@@ -34,7 +34,7 @@ Developers who can build an MVP and want to understand what comes next: reliabil
 | 8 | [Security](guide/08-security.md) — and part 2: [Security in practice](guide/08b-security-demos.md) | Draft |
 | 9 | [LLMs in production](guide/09-llms-in-production.md) — and part 2: [LLMs in practice](guide/09b-llm-demos.md) | Draft |
 | 10 | [Agentic workflows in production](guide/10-agentic-workflows.md) — and part 2: [Agents in practice](guide/10b-agent-demos.md) | Draft |
-| 11 | Reliability and scale | Planned |
+| 11 | [Reliability and scale](guide/11-reliability-and-scale.md) — and part 2: [Reliability in practice](guide/11b-reliability-demos.md) | Draft |
 | 12 | Cost and pricing | Planned |
 | 13 | Enterprise readiness | Planned |
 | 14 | Team and process | Planned |

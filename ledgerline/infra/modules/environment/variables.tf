@@ -135,7 +135,7 @@ variable "worker_job_wait_slo_seconds" {
 }
 
 variable "worker_seconds_per_job" {
-  description = "Roughly how long one extraction takes on a worker (measured: ledgerline.jobs.duration). Target backlog per worker = job_wait_slo / this."
+  description = "Roughly how long one extraction takes on a worker (measure it: ExtractionDuration in CloudWatch, plus the job's own overhead; staging measured ~28 s with a 15 s fake model). Target backlog per worker = job_wait_slo / this."
   type        = number
   default     = 15
 }
