@@ -36,14 +36,17 @@ from pathlib import Path
 
 from app import jobs
 from app.config import settings
-from app.maintenance import recover_stuck_extractions
+from app.db import database_reachable
+from app.maintenance import recover_stuck_extractions, requeue_unsent
 from app.observability import job_wait, jobs_processed, log_context
 
 log = logging.getLogger("ledgerline.worker")
 
 ALIVE_FILE = Path("/tmp/ledgerline-worker-alive")  # noqa: S108 (a heartbeat marker, not data)
 SWEEP_EVERY_SECONDS = 300
-WAIT_SECONDS = 20  # SQS long polling maximum
+REQUEUE_EVERY_SECONDS = 60
+DB_RETRY_SECONDS = (2, 5, 10, 30)  # back-off while the database is unreachable
+WAIT_SECONDS = jobs.WAIT_SECONDS
 
 
 class Worker:
@@ -53,6 +56,9 @@ class Worker:
         self.visibility = visibility_seconds
         self.stop = stop or threading.Event()
         self._last_sweep = 0.0
+        self._last_requeue = 0.0
+        self._db_down_since: float | None = None
+        self.database_ok = database_reachable
 
     def run_forever(self) -> None:
         log.info("Worker started", extra={"event": "worker_started", "queue": self.queue_url})
@@ -63,6 +69,12 @@ class Worker:
     def poll_once(self, wait_seconds: int = WAIT_SECONDS) -> int:
         """Receive at most one job and handle it. Returns how many were handled."""
         _touch_alive()
+        # Without the database every job fails, and each failure uses up one of
+        # its three deliveries: a few minutes' outage would send the whole
+        # backlog to the dead-letter queue (guide 11, drill A). So don't take
+        # jobs until it's back; they wait safely in the queue.
+        if not self._database_up():
+            return 0
         self._sweep_if_due()
         response = self.client.receive_message(
             QueueUrl=self.queue_url,
@@ -117,7 +129,29 @@ class Worker:
         ctx.clear()
         return outcome
 
+    def _database_up(self) -> bool:
+        if self.database_ok():
+            if self._db_down_since is not None:
+                log.warning("Database is back after %.0f s; taking jobs again", time.monotonic() - self._db_down_since,
+                            extra={"event": "worker_db_back"})
+                self._db_down_since = None
+            return True
+        if self._db_down_since is None:
+            self._db_down_since = time.monotonic()
+            self._db_failures = 0
+            log.warning("Database unreachable; not taking jobs until it's back", extra={"event": "worker_db_down"})
+        delay = DB_RETRY_SECONDS[min(self._db_failures, len(DB_RETRY_SECONDS) - 1)]
+        self._db_failures += 1
+        self.stop.wait(delay)
+        return False
+
     def _sweep_if_due(self) -> None:
+        if time.monotonic() - self._last_requeue >= REQUEUE_EVERY_SECONDS:
+            self._last_requeue = time.monotonic()
+            try:
+                requeue_unsent()
+            except Exception:
+                log.exception("Re-queueing unsent invoices failed; continuing")
         if time.monotonic() - self._last_sweep < SWEEP_EVERY_SECONDS:
             return
         self._last_sweep = time.monotonic()
@@ -209,7 +243,7 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    Worker(jobs.sqs_client(), jobs.queue_url(), settings.job_visibility_seconds, stop).run_forever()
+    Worker(jobs.sqs_client("receive"), jobs.queue_url(), settings.job_visibility_seconds, stop).run_forever()
 
 
 if __name__ == "__main__":

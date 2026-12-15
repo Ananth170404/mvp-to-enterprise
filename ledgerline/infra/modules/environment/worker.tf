@@ -34,6 +34,11 @@ data "aws_iam_policy_document" "worker" {
       "sqs:DeleteMessage",
       "sqs:ChangeMessageVisibility", # the heartbeat
       "sqs:GetQueueAttributes",
+      # Chapter 11's outbox: the worker sends the jobs the web app couldn't
+      # (app.maintenance.requeue_unsent). Without this, every attempt would
+      # fail with AccessDenied, once a minute, and those invoices would wait
+      # for the hourly sweep to mark them failed.
+      "sqs:SendMessage",
     ]
     resources = [aws_sqs_queue.jobs.arn]
   }
@@ -185,46 +190,76 @@ resource "aws_appautoscaling_target" "worker" {
   max_capacity       = var.worker_max_count
 }
 
-# Jobs waiting → one more worker, then another every 3 minutes while jobs keep
-# waiting; two at a time if the backlog is large. The 3-minute cooldown is
-# roughly how long a new task takes to start and begin taking jobs: without
-# it, one job waiting during that start-up would add a worker every minute.
+# Scale out on BACKLOG PER WORKER, sized from the job-wait SLO (Chapter 11).
+#
+# The SLO: extraction starts within 60 s. A worker clears a job every
+# `seconds_per_job`, so it can have 60 / seconds_per_job jobs waiting for it
+# and still meet that: the target (AWS's guidance for queue workers). Target
+# tracking then sets the worker count to keep waiting / workers at the target,
+# in one step, instead of Chapter 6's +1 or +2 every 3 minutes.
+#
+# "Workers" here is jobs in progress (SQS's not-visible count): each worker
+# handles one job at a time, so that's the number of busy workers, from SQS's
+# free metrics, without paying for Container Insights to count tasks. With
+# nobody busy (zero workers) the IF divides by 1, so a backlog still reads
+# high and scales out from zero.
+#
+# Scale-in stays with the rule below (nothing waiting AND nothing in progress
+# for 10 minutes): target tracking would also remove workers part-way through
+# a job.
 resource "aws_appautoscaling_policy" "worker_out" {
-  name               = "${local.name}-worker-out"
+  name               = "${local.name}-worker-backlog-per-worker"
   service_namespace  = aws_appautoscaling_target.worker.service_namespace
   resource_id        = aws_appautoscaling_target.worker.resource_id
   scalable_dimension = aws_appautoscaling_target.worker.scalable_dimension
-  policy_type        = "StepScaling"
+  policy_type        = "TargetTrackingScaling"
 
-  step_scaling_policy_configuration {
-    adjustment_type         = "ChangeInCapacity"
-    cooldown                = 180
-    metric_aggregation_type = "Maximum"
-    step_adjustment { # 1-19 waiting (bounds are relative to the alarm threshold of 1)
-      metric_interval_lower_bound = 0
-      metric_interval_upper_bound = 19
-      scaling_adjustment          = 1
-    }
-    step_adjustment { # 20 or more waiting
-      metric_interval_lower_bound = 19
-      scaling_adjustment          = 2
+  target_tracking_scaling_policy_configuration {
+    target_value       = var.worker_job_wait_slo_seconds / var.worker_seconds_per_job
+    disable_scale_in   = true
+    scale_out_cooldown = 60
+
+    customized_metric_specification {
+      metrics {
+        id          = "waiting"
+        label       = "Jobs waiting"
+        return_data = false
+        metric_stat {
+          metric {
+            namespace   = "AWS/SQS"
+            metric_name = "ApproximateNumberOfMessagesVisible"
+            dimensions {
+              name  = "QueueName"
+              value = aws_sqs_queue.jobs.name
+            }
+          }
+          stat = "Maximum"
+        }
+      }
+      metrics {
+        id          = "busy"
+        label       = "Jobs in progress (busy workers)"
+        return_data = false
+        metric_stat {
+          metric {
+            namespace   = "AWS/SQS"
+            metric_name = "ApproximateNumberOfMessagesNotVisible"
+            dimensions {
+              name  = "QueueName"
+              value = aws_sqs_queue.jobs.name
+            }
+          }
+          stat = "Maximum"
+        }
+      }
+      metrics {
+        id          = "per_worker"
+        label       = "Jobs waiting per busy worker"
+        expression  = "waiting / IF(busy > 0, busy, 1)"
+        return_data = true
+      }
     }
   }
-}
-
-resource "aws_cloudwatch_metric_alarm" "worker_out" {
-  alarm_name          = "${local.name}-worker-scale-out"
-  alarm_description   = "Jobs are waiting: add workers. Drives autoscaling; not a page."
-  namespace           = "AWS/SQS"
-  metric_name         = "ApproximateNumberOfMessagesVisible"
-  dimensions          = { QueueName = aws_sqs_queue.jobs.name }
-  statistic           = "Maximum"
-  period              = 60
-  evaluation_periods  = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  threshold           = 1
-  treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_appautoscaling_policy.worker_out.arn] # scaling actions stay on when notifications are paused
 }
 
 # Nothing waiting AND nothing in progress for 10 minutes → back to the minimum.

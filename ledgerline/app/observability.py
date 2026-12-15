@@ -189,6 +189,9 @@ llm_cost = meter.create_counter(
 # behind; queue depth (from SQS) says how far behind.
 job_wait = meter.create_histogram(
     "ledgerline.jobs.wait", unit="s", description="From a job being queued to a worker starting it",
+    # Bucket edges at the thresholds the SLOs use (app/slo.py: 60 s). An SLO
+    # can only count "under 60 s" if 60 is an edge; the default edges skip it.
+    explicit_bucket_boundaries_advisory=[1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600],
 )
 jobs_processed = meter.create_counter(
     "ledgerline.jobs.processed", unit="{job}",
@@ -240,9 +243,28 @@ def setup_telemetry(engine, *, service_version: str, environment: str) -> bool:
     # Request spans and HTTP metrics come from FastAPI itself (native
     # OpenTelemetry, configured in app.main); these add the layers below it.
     instrument_database(engine)              # a span per query
+    observe_pool(engine)                     # connections in use (Chapter 11)
     HTTPXClientInstrumentor().instrument()   # outbound HTTP, including the Gemini API
     logging.getLogger("ledgerline").info("OpenTelemetry export on", extra={"otlp_endpoint": os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"]})
     return True
+
+
+def observe_pool(engine) -> None:
+    """Database connections this process holds: in use, and idle in the pool.
+    Under load, "in use" sitting at pool size + overflow means requests are
+    queueing for a connection (DB_POOL_SIZE, DB_MAX_OVERFLOW)."""
+    from opentelemetry.metrics import Observation
+
+    pool = engine.pool
+    if not hasattr(pool, "checkedout"):
+        return
+
+    def _observe(_options):
+        return [Observation(pool.checkedout(), {"state": "in_use"}),
+                Observation(pool.checkedin(), {"state": "idle"})]
+
+    meter.create_observable_gauge("ledgerline.db.pool.connections", callbacks=[_observe], unit="{connection}",
+                                  description="Database connections held by this process, by state")
 
 
 def instrument_database(engine) -> None:

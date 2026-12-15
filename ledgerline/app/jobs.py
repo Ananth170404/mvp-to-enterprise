@@ -123,13 +123,37 @@ def run(body: str, carrier: dict[str, str], attempt: int) -> None:
 
 
 @cache
-def sqs_client():
-    import boto3
+def sqs_client(purpose: str = "send"):
+    """An SQS client with timeouts that suit what it's for (Chapter 11).
 
+    "send" (the web app): one try, a few seconds. A queue that doesn't answer
+    must not hold an upload: the invoice is already saved, and the worker
+    queues it later (app.maintenance.requeue_unsent), so retrying here only
+    makes the person wait. (With retries, uploads took 17 s while the queue hung.) "receive" (the worker):
+    long polls wait up to 20 s for a message, so the read timeout must be longer.
+    """
+    import boto3
+    from botocore.config import Config
+
+    config = (Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 1, "mode": "standard"})
+              if purpose == "send" else
+              Config(connect_timeout=5, read_timeout=WAIT_SECONDS + 10, retries={"max_attempts": 3, "mode": "standard"}))
     if settings.sqs_endpoint_url:  # local ElasticMQ: any credentials are accepted
-        return boto3.client("sqs", endpoint_url=settings.sqs_endpoint_url, region_name="us-east-1",
+        return boto3.client("sqs", endpoint_url=settings.sqs_endpoint_url, region_name="us-east-1", config=config,
                             aws_access_key_id="local", aws_secret_access_key="local")  # noqa: S106 (not a secret)
-    return boto3.client("sqs", region_name=settings.aws_region)
+    return boto3.client("sqs", region_name=settings.aws_region, config=config)
+
+
+WAIT_SECONDS = 20  # SQS long polling maximum
+
+
+def mark_queued(session, invoice) -> None:
+    """Record that the extraction job was sent: the outbox's "done" mark.
+    An "uploaded" invoice without it was never queued (guide 11, drill B)."""
+    from app.models import utcnow
+
+    invoice.queued_at = utcnow()
+    session.commit()
 
 
 @cache

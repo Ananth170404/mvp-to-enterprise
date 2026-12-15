@@ -13,9 +13,10 @@ from pathlib import Path
 from urllib.parse import quote_plus, urlencode
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import exc as sa_exc
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -23,7 +24,7 @@ from app import audit, auth, checks, jobs, queries, security, workflow
 from app.agent import runner as agent_runner
 from app.auth import COOKIE, STATE_COOKIE, CurrentUser, LoginRequired, SignInFailed, current_user
 from app.config import settings
-from app.db import engine, get_session
+from app.db import DatabaseUnavailable, engine, get_session, mark_unavailable
 from app.models import AgentRun, AuditEvent, Document, Invoice, User
 from app.money import fmt, qty, to_minor
 from app.observability import (
@@ -125,6 +126,40 @@ def _login_redirect(request: Request, exc: LoginRequired):
 def _sign_in_failed(request: Request, exc: SignInFailed):
     return templates.TemplateResponse(request, "login.html", _login_context(request, error=str(exc)),
                                       status_code=exc.status)
+
+
+# The database is unreachable, or every connection is busy: a temporary
+# condition, so 503 with Retry-After (a load balancer or client can retry),
+# one short log line instead of a traceback per request, and a few seconds of
+# failing fast (app/db.py). Before this, a database outage was a 500 and a
+# full traceback for every request, each after a 4 s wait (guide 11, drill A).
+_RETRY_AFTER = {"Retry-After": "5"}
+_BRIEFLY_DOWN = "Ledgerline is briefly unavailable. Please try again in a few seconds."
+
+
+@app.exception_handler(DatabaseUnavailable)
+def _database_unavailable(request: Request, exc: DatabaseUnavailable):
+    return PlainTextResponse(_BRIEFLY_DOWN, status_code=503, headers=_RETRY_AFTER)
+
+
+@app.exception_handler(sa_exc.OperationalError)
+def _database_error(request: Request, exc: sa_exc.OperationalError):
+    # Can't connect at all (the base OperationalError, or a dropped connection),
+    # as opposed to a statement-level error such as a deadlock: only those trip
+    # the fail-fast window.
+    original = getattr(exc, "orig", None)
+    if exc.connection_invalidated or type(original).__name__ == "OperationalError":
+        mark_unavailable(str(original).splitlines()[0][:200] if original else type(exc).__name__)
+    else:
+        log.warning("Database error: %s", type(original).__name__, extra={"event": "db_error"})
+    return PlainTextResponse(_BRIEFLY_DOWN, status_code=503, headers=_RETRY_AFTER)
+
+
+@app.exception_handler(sa_exc.TimeoutError)
+def _pool_exhausted(request: Request, exc: sa_exc.TimeoutError):
+    log.warning("No database connection free within %ss (pool exhausted)", settings.db_pool_timeout,
+                extra={"event": "db_pool_timeout"})
+    return PlainTextResponse(_BRIEFLY_DOWN, status_code=503, headers=_RETRY_AFTER)
 
 
 def get_invoice(session: Session, user: CurrentUser, invoice_id: str) -> Invoice:
@@ -291,13 +326,17 @@ def list_invoices(
 
 
 @app.post("/invoices")
-async def upload_invoice(
+def upload_invoice(
     file: UploadFile = File(...),
     user: CurrentUser = Depends(current_user),
     session: Session = Depends(get_session),
 ):
     security.rate_limit(session, "upload", user.id)
-    data = await file.read(settings.max_upload_bytes + 1)
+    # A plain `def`, not `async def`: everything below blocks (database, file
+    # storage, the queue), and FastAPI runs a plain def in a thread pool. In an
+    # async def, one hung queue call froze the whole server, health checks
+    # included (guide 11, drill B).
+    data = file.file.read(settings.max_upload_bytes + 1)
     if len(data) > settings.max_upload_bytes:
         raise HTTPException(status_code=413, detail="File too large")
     kind = sniff(data)
@@ -333,8 +372,13 @@ async def upload_invoice(
     # two writes one is the "outbox" pattern (guide 6.6).
     try:
         jobs.enqueue_extraction(invoice)
-    except Exception:
-        log.exception("Could not queue extraction for %s", invoice.id)
+    except Exception as exc:  # noqa: BLE001
+        # Saved but not queued: the worker sends it within a minute or two
+        # of the queue answering again (app.maintenance.requeue_unsent).
+        log.warning("Could not queue extraction for %s (%s); the worker will send it later",
+                    invoice.id, type(exc).__name__, extra={"event": "enqueue_failed"})
+    else:
+        jobs.mark_queued(session, invoice)
     return RedirectResponse(f"/invoices/{invoice.id}", status_code=303)
 
 
@@ -556,12 +600,12 @@ def stop_agent_run(run_id: str, user: CurrentUser = Depends(current_user), sessi
 
 
 @app.post("/purchase-orders/import")
-async def import_purchase_orders(
+def import_purchase_orders(
     file: UploadFile = File(...),
     user: CurrentUser = Depends(current_user),
     session: Session = Depends(get_session),
 ):
-    raw = await file.read(5 * 1024 * 1024)
+    raw = file.file.read(5 * 1024 * 1024)
     try:
         count = import_csv(session, user.tenant_id, user.id, raw.decode("utf-8-sig"))
     except (POImportError, UnicodeDecodeError, ValueError) as exc:

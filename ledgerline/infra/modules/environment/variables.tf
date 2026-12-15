@@ -128,6 +128,18 @@ variable "worker_max_count" {
   default     = 3
 }
 
+variable "worker_job_wait_slo_seconds" {
+  description = "The job-wait SLO (app/slo.py): extraction should start within this many seconds. With worker_seconds_per_job, it sets the autoscaling target."
+  type        = number
+  default     = 60
+}
+
+variable "worker_seconds_per_job" {
+  description = "Roughly how long one extraction takes on a worker (measured: ledgerline.jobs.duration). Target backlog per worker = job_wait_slo / this."
+  type        = number
+  default     = 15
+}
+
 variable "fake_llm_delay_seconds" {
   description = "With llm_provider = fake, wait this long per call, to behave like a real model. 0 = instant."
   type        = number

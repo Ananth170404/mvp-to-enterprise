@@ -118,6 +118,15 @@ class Settings:
     # extends it while a job runs, so it only matters when a worker dies:
     # then the job is retried after at most this long.
     job_visibility_seconds: int = 120
+    # Database connections per process (Chapter 11): a pool of this many, plus
+    # up to max_overflow more under load. A request that finds them all busy
+    # waits up to pool_timeout seconds for one, then fails.
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
+    db_pool_timeout: float = 5
+    # Overrides for the rate limits in app/security.py, "kind=limit/seconds,...",
+    # e.g. "upload=100000/3600" for a load test. Not allowed in production.
+    rate_limits: str = ""
 
     @property
     def is_production(self) -> bool:
@@ -177,6 +186,10 @@ def load_settings() -> Settings:
         job_queue_url=os.getenv("JOB_QUEUE_URL") or None,
         sqs_endpoint_url=os.getenv("SQS_ENDPOINT_URL") or None,
         job_visibility_seconds=int(os.getenv("JOB_VISIBILITY_SECONDS", "120")),
+        db_pool_size=int(os.getenv("DB_POOL_SIZE", "5")),
+        db_max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "10")),
+        db_pool_timeout=float(os.getenv("DB_POOL_TIMEOUT", "5")),
+        rate_limits=os.getenv("RATE_LIMITS", ""),
     )
     validate(settings)
     return settings
@@ -190,6 +203,8 @@ def validate(s: Settings) -> None:
         raise RuntimeError("DEV_LOGIN must be false when APP_ENV=production.")
     if s.is_production and s.llm_provider == "fake":
         raise RuntimeError("LLM_PROVIDER=fake is not allowed in production.")
+    if s.is_production and s.rate_limits:
+        raise RuntimeError("RATE_LIMITS overrides are for load tests; not allowed in production.")
     if s.is_production and s.llm_faults:
         raise RuntimeError("LLM_FAULTS (injected failures) is not allowed in production.")
     # A staging URL on the internet is reachable by anyone. With dev login on,

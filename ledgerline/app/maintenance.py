@@ -90,6 +90,55 @@ def _recover_tenant(tenant_id: str, older_than_minutes: int | None, session_fact
     return recovered
 
 
+# An invoice is queued right after it's saved; one still unqueued after this
+# long had its send fail (queue down or hanging: guide 11, drill B).
+UNSENT_AFTER_SECONDS = 60
+
+
+def requeue_unsent(session_factory=SessionLocal, older_than_seconds: int = UNSENT_AFTER_SECONDS) -> int:
+    """Send the extraction jobs that the web app couldn't (the outbox's other half).
+
+    Stops at the first failure: if the queue is still down, trying the rest now
+    only waits on more timeouts. The next sweep tries again."""
+    from app import jobs
+
+    session = session_factory()
+    try:
+        tenant_ids = session.scalars(select(Tenant.id)).all()
+    finally:
+        session.close()
+    cutoff = utcnow() - timedelta(seconds=older_than_seconds)
+    sent = 0
+    for tenant_id in tenant_ids:
+        session = session_factory()
+        set_tenant(session, tenant_id)
+        try:
+            unsent = session.scalars(
+                select(Invoice)
+                .where(Invoice.tenant_id == tenant_id, Invoice.status == "uploaded",
+                       Invoice.queued_at.is_(None), Invoice.status_changed_at < cutoff)
+                .order_by(Invoice.status_changed_at)
+                .limit(500)
+                .with_for_update(skip_locked=True)
+            ).all()
+            for invoice in unsent:
+                try:
+                    jobs.enqueue_extraction(invoice)
+                except Exception as exc:  # noqa: BLE001
+                    session.rollback()
+                    log.warning("Queue still unreachable (%s); %d unsent invoice(s) wait for the next sweep",
+                                type(exc).__name__, len(unsent) - unsent.index(invoice), extra={"event": "requeue_failed"})
+                    return sent
+                invoice.queued_at = utcnow()
+                sent += 1
+            session.commit()
+        finally:
+            session.close()
+    if sent:
+        log.warning("Queued %d invoice(s) whose extraction was never sent", sent, extra={"event": "requeued_unsent"})
+    return sent
+
+
 def unlink_identity(email: str) -> None:
     """The next sign-in with this verified email links the new identity.
     Use when a person's identity at the provider was recreated: a new

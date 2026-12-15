@@ -15,6 +15,7 @@ ledgerline/data/generated/
 ledgerline/data/generated-*/
 ledgerline/data/storage/
 ledgerline/data/eval-results/
+ledgerline/data/load/
 *.db
 
 # OS / editors

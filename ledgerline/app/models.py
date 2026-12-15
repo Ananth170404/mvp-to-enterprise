@@ -166,6 +166,9 @@ class Invoice(Base):
     # finished (e.g. an extraction interrupted by a deploy). Added in migration
     # 0002 as nullable + backfill: the "expand" step of expand/contract.
     status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # When its extraction job was sent to the queue. "uploaded" with no
+    # queued_at means the send failed; the worker sends it again (Chapter 11).
+    queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     vendor_id: Mapped[str | None] = mapped_column(ForeignKey("vendors.id"))
     vendor_name: Mapped[str | None] = mapped_column(String(300))

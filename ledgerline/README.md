@@ -84,6 +84,19 @@ docker compose run --rm api python -m scripts.mcp_client --start                
 
 The MCP server runs at `http://localhost:8008/mcp` (OAuth bearer tokens from Keycloak; see `deploy/keycloak/README.md`).
 
+## SLOs, load tests and failure drills (Chapter 11)
+
+The service level objectives live in `app/slo.py`; the same definitions drive a report, a Grafana dashboard and burn-rate alerts.
+
+```bash
+docker compose run --rm --no-deps api python -m scripts.setup_grafana     # dashboard + alert rules (http://localhost:3000)
+docker compose run --rm --no-deps api python -m scripts.slo_report        # where each SLO stands now
+
+# Load test the upload path with k6 (needs RATE_LIMITS=upload=100000/3600 in .env)
+docker compose run --rm --no-deps api python -m scripts.generate_invoices --count 5 --seed 11 --out data/load
+docker compose --profile load run --rm k6 run /scripts/uploads.js        # RATES=1,2,5,10,20 uploads/s, 60 s each
+```
+
 ## Operational tasks
 
 ```bash

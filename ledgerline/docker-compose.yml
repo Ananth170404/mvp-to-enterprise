@@ -167,6 +167,17 @@ services:
   # Grafana's all-in-one OpenTelemetry stack, for development only: an OTLP
   # collector plus Tempo (traces), Prometheus (metrics), Loki (logs) and
   # Grafana to look at them. Open http://localhost:3000 (no login).
+  # Load tests (Chapter 11). Not started by `up`; run it on demand:
+  #   docker compose --profile load run --rm k6 run /scripts/uploads.js
+  k6:
+    image: grafana/k6:1.4.2
+    profiles: ["load"]
+    volumes:
+      - ./deploy/load:/scripts:ro
+      - ./data:/data:ro
+    environment:
+      BASE_URL: http://api:8000
+
   otel-lgtm:
     image: grafana/otel-lgtm:0.29.2
     ports:

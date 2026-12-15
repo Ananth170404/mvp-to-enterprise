@@ -183,9 +183,21 @@ LIMITS = {
 }
 
 
+def limits() -> dict[str, tuple[int, int]]:
+    """LIMITS, with any RATE_LIMITS overrides ("upload=100000/3600") applied."""
+    merged = dict(LIMITS)
+    for item in filter(None, (part.strip() for part in settings.rate_limits.split(","))):
+        kind, _, value = item.partition("=")
+        count, _, seconds = value.partition("/")
+        if kind not in LIMITS or not count.isdigit() or not seconds.isdigit():
+            raise RuntimeError(f"Bad RATE_LIMITS entry {item!r}: use kind=limit/seconds, kind one of {sorted(LIMITS)}")
+        merged[kind] = (int(count), int(seconds))
+    return merged
+
+
 def rate_limit(session: Session, kind: str, subject: str) -> None:
     """Count one event; raise 429 once the window's limit is passed."""
-    limit, window = LIMITS[kind]
+    limit, window = limits()[kind]
     now = time.time()
     window_start = int(now // window) * window
     count = _increment(session, f"{kind}:{subject}", window_start)
