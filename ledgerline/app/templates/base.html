@@ -12,6 +12,7 @@
     <a class="brand" href="/invoices">Ledgerline <span class="muted">v0</span></a>
     {% if user %}
     <div class="who">
+      {% if user.is_admin %}<a href="/admin">Admin</a>{% endif %}
       <span>{{ user.name }} · {{ user.role }}</span>
       <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}"><button class="secondary" type="submit">Sign out</button></form>
     </div>

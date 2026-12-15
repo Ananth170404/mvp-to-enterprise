@@ -1,0 +1,141 @@
+{
+  "realm": "globex",
+  "displayName": "Globex Retail: company sign-in (stands in for their Okta or Entra ID)",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "ssoSessionIdleTimeout": 7200,
+  "ssoSessionMaxLifespan": 43200,
+  "groups": [
+    {
+      "name": "ap-approvers"
+    },
+    {
+      "name": "it-admins"
+    },
+    {
+      "name": "finance"
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "ledgerline",
+      "name": "Ledgerline (an app Globex's staff use)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "globex-local-client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8000/auth/callback",
+        "http://localhost:8007/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "9b2e7c10-0000-4000-8000-000000000001",
+      "username": "meera@globex.example",
+      "email": "meera@globex.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Meera",
+      "lastName": "Globex",
+      "groups": [
+        "ap-approvers"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "meera-globex-pw",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "9b2e7c10-0000-4000-8000-000000000002",
+      "username": "ravi@globex.example",
+      "email": "ravi@globex.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Ravi",
+      "lastName": "Globex",
+      "groups": [
+        "finance"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ravi-globex-pw",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "9b2e7c10-0000-4000-8000-000000000003",
+      "username": "kiran@globex.example",
+      "email": "kiran@globex.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Kiran",
+      "lastName": "Globex",
+      "groups": [
+        "it-admins"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "kiran-globex-pw",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "9b2e7c10-0000-4000-8000-000000000004",
+      "username": "priya@acme.example",
+      "email": "priya@acme.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Not",
+      "lastName": "Priya",
+      "groups": [
+        "ap-approvers"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "fake-priya-pw",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

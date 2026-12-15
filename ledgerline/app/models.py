@@ -16,6 +16,7 @@ from decimal import Decimal
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
@@ -51,6 +52,10 @@ class Tenant(Base):
     # Which plan they pay for (app/plans.py, Chapter 12). Changed by
     # `python -m app.metering set-plan`, which records it in the audit log.
     plan: Mapped[str] = mapped_column(String(20), default="trial", server_default="trial")
+    # Offboarding (Chapter 13): set when the customer asks for their data to be
+    # deleted. From then on nobody can sign in; app.tenant_data purges after
+    # the grace period.
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -67,6 +72,9 @@ class User(Base):
     # get reused; this doesn't.
     oidc_subject: Mapped[str | None] = mapped_column(String(255), unique=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Chapter 13: a tenant admin can deactivate someone. They can't sign in, and
+    # their sessions end at once. The row stays: the audit log refers to it.
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class UserSession(Base):
@@ -95,6 +103,9 @@ class LoginRequest(Base):
     code_verifier: Mapped[str] = mapped_column(String(128))
     return_to: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Chapter 13: which customer identity provider this sign-in went to (None:
+    # Ledgerline's own).
+    connection_id: Mapped[str | None] = mapped_column(String(36))
 
 
 class Vendor(Base):
@@ -251,6 +262,61 @@ class ExtractionRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     invoice: Mapped[Invoice] = relationship(back_populates="extraction_runs")
+
+
+class SsoConnection(Base):
+    """A customer's own identity provider (Chapter 13): their Okta, Entra ID,
+    Google Workspace... People with an email at one of the connection's
+    verified domains sign in there, and only ever into this tenant.
+
+    Not under row-level security, like `tenants` and `users`: it's read before
+    anyone has signed in, to find where to send them. The client secret is
+    encrypted (app/sso.py); nothing secret is stored in clear.
+    """
+
+    __tablename__ = "sso_connections"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), unique=True)
+    discovery_url: Mapped[str] = mapped_column(String(500))
+    client_id: Mapped[str] = mapped_column(String(255))
+    client_secret_encrypted: Mapped[str] = mapped_column(Text)
+    # Provisioning: create accounts on first sign-in ("just in time"), with a
+    # role from the provider's groups when they map to one.
+    jit: Mapped[bool] = mapped_column(Boolean, default=False)
+    default_role: Mapped[str] = mapped_column(String(20), default="clerk")
+    role_claim: Mapped[str | None] = mapped_column(String(100))  # e.g. "groups"
+    role_map: Mapped[dict] = mapped_column(JSON, default=dict)  # {"ap-approvers": "approver"}
+    # Enforced: this tenant's people can only sign in through their provider.
+    enforced: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SsoDomain(Base):
+    """An email domain routed to a connection. Used only once verified: a
+    tenant that could claim any domain could take over other companies'
+    sign-ins (claim gmail.com, or a competitor's domain)."""
+
+    __tablename__ = "sso_domains"
+    domain: Mapped[str] = mapped_column(String(253), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    connection_id: Mapped[str] = mapped_column(ForeignKey("sso_connections.id", ondelete="CASCADE"))
+    verification_token: Mapped[str] = mapped_column(String(64))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_how: Mapped[str | None] = mapped_column(String(300))
+
+
+class DeletionRecord(Base):
+    """What's left after a tenant is deleted (Chapter 13): proof that it was,
+    and when. No customer data: the tenant's ID, counts and the certificate's
+    hash. Not linked to `tenants` (that row is gone)."""
+
+    __tablename__ = "deletion_records"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    purged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    counts: Mapped[dict] = mapped_column(JSON)
+    certificate_sha256: Mapped[str] = mapped_column(String(64))
 
 
 class UsageEvent(Base):

@@ -57,3 +57,6 @@ label.choice { color: inherit; font-size: 15px; }
 .status.failed, .status.error, .status.refused { background: #fbe9e7; color: var(--err); }
 .status.waiting_for_approval, .status.waiting, .status.stopped, .status.pending { background: #fdf2e0; color: var(--warn); }
 pre.wrap { white-space: pre-wrap; font: inherit; background: #fafbfc; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+
+/* Chapter 13: admin page */
+select, input[type=email] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }

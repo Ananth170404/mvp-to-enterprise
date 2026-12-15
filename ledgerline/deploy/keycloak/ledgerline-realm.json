@@ -156,6 +156,22 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "id": "6f1c2a54-0000-4000-8000-000000000005",
+      "username": "anita@acme.example",
+      "email": "anita@acme.example",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Anita",
+      "lastName": "Acme",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "anita-local-pw",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

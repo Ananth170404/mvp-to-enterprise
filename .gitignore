@@ -16,6 +16,11 @@ ledgerline/data/generated-*/
 ledgerline/data/storage/
 ledgerline/data/eval-results/
 ledgerline/data/load/
+# Chapter 12-13: cost reports, and customer data exports and deletion
+# certificates (an export IS a customer's data: never commit one)
+ledgerline/data/costs/
+ledgerline/data/exports/
+ledgerline/data/deletions/
 *.db
 
 # OS / editors

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Admin · Ledgerline{% endblock %}
+{% block content %}
+<h1>{{ tenant.name }}: administration</h1>
+
+<div class="card">
+  <h2>People</h2>
+  <table>
+    <thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Signed in now</th><th></th></tr></thead>
+    <tbody>
+    {% for m in members %}
+    <tr>
+      <td>{{ m.name }}<br><span class="muted">{{ m.email }}</span></td>
+      <td>
+        {% if roles_managed %}{{ m.role }}<br><span class="muted">from company groups</span>
+        {% else %}
+        <form method="post" action="/admin/users/{{ m.id }}/role" class="row">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+          <select name="role" aria-label="Role for {{ m.email }}">{% for r in roles %}<option value="{{ r }}" {% if r == m.role %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+          <button class="secondary" type="submit">Set</button>
+        </form>
+        {% endif %}
+      </td>
+      <td>{% if m.disabled_at %}<span class="status rejected">deactivated</span>{% else %}<span class="status approved">active</span>{% endif %}</td>
+      <td class="muted">{{ m.last_login_at.strftime("%Y-%m-%d %H:%M UTC") if m.last_login_at else "never" }}</td>
+      <td class="muted">{% for method, seen in sessions.get(m.id, []) %}{{ method }}{% if not loop.last %}, {% endif %}{% else %}no{% endfor %}</td>
+      <td>
+        <div class="row">
+        {% if sessions.get(m.id) %}
+        <form method="post" action="/admin/users/{{ m.id }}/sign-out"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}"><button class="secondary" type="submit">Sign out everywhere</button></form>
+        {% endif %}
+        {% if m.id != user.id %}
+          {% if m.disabled_at %}
+          <form method="post" action="/admin/users/{{ m.id }}/reactivate"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}"><button class="secondary" type="submit">Reactivate</button></form>
+          {% else %}
+          <form method="post" action="/admin/users/{{ m.id }}/deactivate"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}"><button class="danger" type="submit">Deactivate</button></form>
+          {% endif %}
+        {% endif %}
+        </div>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <h2 class="h2-small">Invite someone</h2>
+  <form method="post" action="/admin/users" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <div><label for="inv-email">Email</label><input id="inv-email" name="email" type="email" required></div>
+    <div><label for="inv-name">Name</label><input id="inv-name" name="name" type="text"></div>
+    <div><label for="inv-role">Role</label><select id="inv-role" name="role">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select></div>
+    <button type="submit">Invite</button>
+  </form>
+</div>
+
+<div class="grid two">
+<div class="card">
+  <h2>Sign-in</h2>
+  {% if conn %}
+  <p>Single sign-on through your company's identity provider.</p>
+  <ul>
+    <li>Required for everyone: <strong>{{ "yes" if conn.enforced else "no" }}</strong></li>
+    <li>New people get an account on first sign-in: <strong>{{ "yes" if conn.jit else "no, invite them here" }}</strong></li>
+    <li>Roles: {% if conn.role_claim %}from the <code>{{ conn.role_claim }}</code> claim: {% for g, r in conn.role_map.items() %}{{ g }} → {{ r }}{% if not loop.last %}, {% endif %}{% endfor %}; otherwise {{ conn.default_role }}{% else %}set here{% endif %}</li>
+    {% for d in domains %}<li>{{ d.domain }}: {% if d.verified_at %}verified{% else %}<strong>not verified</strong>{% endif %}</li>{% endfor %}
+  </ul>
+  <p class="muted">To change single sign-on, contact Ledgerline support.</p>
+  {% else %}
+  <p>Your people sign in with Ledgerline's own sign-in. Single sign-on with your company's identity provider (Okta, Entra ID, Google Workspace…) is available: contact Ledgerline support.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Audit log</h2>
+  <form method="get" action="/admin/audit/export" class="row">
+    <div><label for="from">From</label><input id="from" type="date" name="start" value="{{ start }}"></div>
+    <div><label for="to">To</label><input id="to" type="date" name="end" value="{{ end }}"></div>
+    <div><label for="fmt">Format</label><select id="fmt" name="format"><option value="csv">CSV</option><option value="jsonl">Signed JSON lines</option></select></div>
+    <button type="submit">Export</button>
+  </form>
+  <p class="muted">Signed exports can be checked with <code>scripts/verify_audit_export.py</code> and the key at <a href="/.well-known/ledgerline-signing-key">/.well-known/ledgerline-signing-key</a>. Days are UTC.</p>
+  <h2 class="h2-small">Recent access changes</h2>
+  <table>
+    {% for e in recent %}
+    <tr><td class="muted">{{ e.created_at.strftime("%Y-%m-%d %H:%M") }}</td><td>{{ e.action }}</td><td class="muted">{{ names.get(e.entity_id, "") }} by {{ names.get(e.actor_id, "system") if e.actor_id else "system" }}</td></tr>
+    {% else %}<tr><td class="muted">None yet.</td></tr>{% endfor %}
+  </table>
+</div>
+</div>
+{% endblock %}

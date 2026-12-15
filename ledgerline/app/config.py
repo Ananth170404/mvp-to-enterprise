@@ -123,6 +123,19 @@ class Settings:
     # app.cost_report uses to put rupee revenue next to dollar costs.
     billing_timezone: str = "Asia/Kolkata"
     usd_inr: str = "92.9"
+    # Enterprise readiness (Chapter 13). Both keys are secrets (SSM in AWS);
+    # when unset outside production, fixed development keys are used.
+    #   ENCRYPTION_KEY     Fernet key that encrypts customers' SSO client secrets
+    #   AUDIT_SIGNING_KEY  Ed25519 private key (base64, 32 bytes) that signs
+    #                      audit exports and deletion certificates
+    encryption_key: str | None = None
+    audit_signing_key: str | None = None
+    deletion_grace_days: int = 30
+    # Sessions started through a customer's SSO end sooner than our own (12 h):
+    # someone removed from their company's provider keeps a Ledgerline session
+    # until it ends. Signing in again is silent while their company session lasts.
+    sso_session_hours: int = 4
+    backup_retention_days: int = 7  # how long deleted data survives in backups (RDS)
     # Database connections per process (Chapter 11): a pool of this many, plus
     # up to max_overflow more under load. A request that finds them all busy
     # waits up to pool_timeout seconds for one, then fails.
@@ -193,6 +206,11 @@ def load_settings() -> Settings:
         job_visibility_seconds=int(os.getenv("JOB_VISIBILITY_SECONDS", "120")),
         billing_timezone=os.getenv("BILLING_TIMEZONE", "Asia/Kolkata"),
         usd_inr=os.getenv("USD_INR", "92.9"),
+        encryption_key=os.getenv("ENCRYPTION_KEY") or None,
+        audit_signing_key=os.getenv("AUDIT_SIGNING_KEY") or None,
+        deletion_grace_days=int(os.getenv("DELETION_GRACE_DAYS", "30")),
+        sso_session_hours=int(os.getenv("SSO_SESSION_HOURS", "4")),
+        backup_retention_days=int(os.getenv("BACKUP_RETENTION_DAYS", "7")),
         db_pool_size=int(os.getenv("DB_POOL_SIZE", "5")),
         db_max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "10")),
         db_pool_timeout=float(os.getenv("DB_POOL_TIMEOUT", "5")),
@@ -243,6 +261,8 @@ def validate(s: Settings) -> None:
         raise RuntimeError("QUEUE_BACKEND=sqs requires JOB_QUEUE_URL.")
     if s.log_format not in {"json", "text"}:
         raise RuntimeError(f"LOG_FORMAT must be json or text, got {s.log_format!r}.")
+    if s.is_production and not (s.encryption_key and s.audit_signing_key):
+        raise RuntimeError("Production requires ENCRYPTION_KEY and AUDIT_SIGNING_KEY (not the development keys).")
 
 
 settings = load_settings()

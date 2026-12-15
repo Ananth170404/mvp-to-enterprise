@@ -62,6 +62,8 @@ def test_trial_stops_at_its_cap_and_counts_refusals(db, manifest, monkeypatch):
     assert upload(client, manifest[0]).status_code == 303  # a duplicate is still answered
     assert len(_events(session, "invoice")) == 2
     assert len(_events(session, "refused")) == 1
+    from app.storage import storage, tenant_prefix
+    assert len(storage.list(tenant_prefix(_tenant(session).id))) == 2  # the refused file wasn't stored
     # A paid plan bills past its allowance instead of refusing.
     monkeypatch.setitem(plans.PLANS, "starter", plans.Plan("starter", "Starter", Decimal(2499), 2, Decimal(10)))
     metering.set_plan("Globex Retail LLP", "starter")

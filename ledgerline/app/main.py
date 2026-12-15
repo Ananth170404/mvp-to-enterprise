@@ -20,7 +20,7 @@ from sqlalchemy import exc as sa_exc
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app import audit, auth, checks, jobs, metering, queries, security, workflow
+from app import admin, audit, auth, checks, jobs, metering, queries, security, sso, workflow
 from app.agent import runner as agent_runner
 from app.auth import COOKIE, STATE_COOKIE, CurrentUser, LoginRequired, SignInFailed, current_user
 from app.config import settings
@@ -54,6 +54,10 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["fmt"] = fmt
 templates.env.globals["qty"] = qty
 templates.env.globals["csrf_token"] = security.csrf_token
+
+# The tenant admin's pages (Chapter 13), sharing these templates.
+admin.templates = templates
+app.include_router(admin.router)
 
 # Recognise files by their content ("magic bytes"), never by the file name or
 # the browser-supplied content type, both of which the uploader controls.
@@ -281,11 +285,15 @@ def dev_login(request: Request, user_id: str = Form(...), next: str = Form("/inv
 
 
 @app.get("/auth/login")
-def oidc_login(request: Request, next: str | None = None, session: Session = Depends(get_session)):
-    if not auth.oidc_enabled():
-        raise HTTPException(status_code=404)
+def oidc_login(request: Request, next: str | None = None, email: str | None = None,
+               session: Session = Depends(get_session)):
     security.rate_limit(session, "signin", security.client_ip(request))
-    url, state = auth.begin_login(session, request, next)
+    # "Sign in with your work email" (Chapter 13): a verified domain with its
+    # own provider goes there; anything else to Ledgerline's own sign-in.
+    connection = sso.connection_for_email(session, email) if email else None
+    if connection is None and not auth.oidc_enabled():
+        raise SignInFailed("There's no single sign-on set up for that email address.", status=404)
+    url, state = auth.begin_login(session, request, next, connection, login_hint=email)
     response = RedirectResponse(url, status_code=303)
     response.set_cookie(STATE_COOKIE, state, max_age=600, **_cookie_args())
     return response
@@ -294,13 +302,11 @@ def oidc_login(request: Request, next: str | None = None, session: Session = Dep
 @app.get("/auth/callback")
 def oidc_callback(request: Request, code: str | None = None, state: str | None = None,
                   error: str | None = None, session: Session = Depends(get_session)):
-    if not auth.oidc_enabled():
-        raise HTTPException(status_code=404)
     security.rate_limit(session, "signin", security.client_ip(request))
     if error or not code:
         raise SignInFailed("Sign-in was cancelled or refused by the sign-in service.")
-    user, return_to, id_token = auth.finish_login(session, request, code, state or "")
-    token = auth.create_session(session, user, "oidc", request.headers.get("user-agent"), id_token)
+    user, return_to, id_token, method = auth.finish_login(session, request, code, state or "")
+    token = auth.create_session(session, user, method, request.headers.get("user-agent"), id_token)
     response = RedirectResponse(return_to, status_code=303)
     response.set_cookie(COOKIE, token, max_age=settings.session_hours * 3600, **_cookie_args())
     response.delete_cookie(STATE_COOKIE)
@@ -310,8 +316,10 @@ def oidc_callback(request: Request, code: str | None = None, state: str | None =
 @app.post("/logout")
 def logout(request: Request, session: Session = Depends(get_session)):
     ended = auth.end_session(session, request.cookies.get(COOKIE))
-    # Signed in through the provider: sign out there too, or the next "Sign in"
-    # would let them straight back in without a password.
+    # Signed in through Ledgerline's provider: sign out there too, or the next
+    # "Sign in" would let them straight back in without a password. Through a
+    # customer's own provider (SSO), no: that would sign them out of every app
+    # at their company. Their session with their company is theirs to end.
     target = (auth.logout_url(request, ended.id_token) if ended and ended.method == "oidc" else None) or "/login"
     response = RedirectResponse(target, status_code=303)
     response.delete_cookie(COOKIE)
@@ -373,17 +381,19 @@ def upload_invoice(
         return RedirectResponse(f"/invoices/{invoice.id}?message=This+exact+file+was+already+uploaded", status_code=303)
 
     # Over the plan's limit? Checked after the duplicate check (a re-upload is
-    # free, and answered even at the cap) and before storing anything.
+    # free, and answered even at the cap), and before storing anything: first
+    # cheaply, then holding this tenant's meter lock until the commit, so two
+    # uploads at once can't both take the last invoice of the month. (Checking
+    # the second time *after* storing left refused uploads' files behind with
+    # no record of them; Chapter 13's tenant deletion found five.)
     _refuse_if_over_quota(session, tenant, lock=False)
+    _refuse_if_over_quota(session, tenant, lock=True)
     key = document_key(user.tenant_id, sha, ext)
     storage.put(key, data, mime)
     doc = Document(
         tenant_id=user.tenant_id, storage_key=key, sha256=sha, mime_type=mime,
         original_filename=(file.filename or "upload")[:500], size_bytes=len(data), uploaded_by=user.id,
     )
-    # Again, holding this tenant's meter lock until the commit, so two uploads
-    # at once can't both take the last invoice of the month.
-    _refuse_if_over_quota(session, tenant, lock=True)
     session.add(doc)
     session.flush()
     invoice = Invoice(tenant_id=user.tenant_id, document_id=doc.id, status="uploaded", flags=[])

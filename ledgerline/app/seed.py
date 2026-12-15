@@ -23,6 +23,7 @@ TENANTS = [
         "users": [
             ("priya@acme.example", "Priya (AP clerk)", "clerk"),
             ("arjun@acme.example", "Arjun (Finance approver)", "approver"),
+            ("anita@acme.example", "Anita (Acme IT admin)", "admin"),  # Chapter 13
         ],
         "po_csv": Path(__file__).resolve().parent.parent / "data" / "generated" / "purchase_orders.csv",
     },

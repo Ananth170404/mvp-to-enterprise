@@ -36,7 +36,7 @@ Developers who can build an MVP and want to understand what comes next: reliabil
 | 10 | [Agentic workflows in production](guide/10-agentic-workflows.md) — and part 2: [Agents in practice](guide/10b-agent-demos.md) | Draft |
 | 11 | [Reliability and scale](guide/11-reliability-and-scale.md) — and part 2: [Reliability in practice](guide/11b-reliability-demos.md) | Draft |
 | 12 | [Cost and pricing](guide/12-cost-and-pricing.md) — and part 2: [Cost in practice](guide/12b-cost-demos.md) | Draft |
-| 13 | Enterprise readiness | Planned |
+| 13 | [Enterprise readiness](guide/13-enterprise-readiness.md) — and part 2: [Enterprise features in practice](guide/13b-enterprise-demos.md) | Draft |
 | 14 | Team and process | Planned |
 | 15 | Playbooks by product type | Planned |
 

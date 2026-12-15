@@ -22,6 +22,10 @@ What lives where:
     someone, or "sign out everywhere" take effect immediately. The cookie is
     a random token; the table stores only its hash.
 
+Chapter 13 adds customer SSO (app/sso.py): a tenant's own identity provider,
+found from the email's domain ("home realm discovery"). The flow is the same;
+the provider, client and the rules for who may sign in are the connection's.
+
 The development login (DEV_LOGIN, a list of seeded users) still exists for
 local work and tests. It creates the same kind of session, and the app refuses
 to start with it in production (config.py).
@@ -42,10 +46,10 @@ from fastapi import Depends, Request
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app import audit
+from app import audit, sso
 from app.config import settings
 from app.db import get_session, set_tenant
-from app.models import LoginRequest, User, UserSession, utcnow
+from app.models import LoginRequest, SsoConnection, Tenant, User, UserSession, utcnow
 from app.observability import set_user_context
 
 log = logging.getLogger("ledgerline.auth")
@@ -66,6 +70,13 @@ class CurrentUser:
     @property
     def can_approve(self) -> bool:
         return self.role == "approver"
+
+    @property
+    def is_admin(self) -> bool:
+        # Chapter 13: manages the organisation's users, sign-in and audit log.
+        # Deliberately not also an approver: who controls access and who
+        # approves payments are separate duties.
+        return self.role == "admin"
 
 
 class LoginRequired(Exception):
@@ -105,7 +116,7 @@ def current_user(request: Request, session: Session = Depends(get_session)) -> C
         session.commit()
         raise LoginRequired()
     user = session.get(User, row.user_id)
-    if user is None:
+    if user is None or user.disabled_at is not None:
         raise LoginRequired()
     if now - _aware(row.last_seen_at) > TOUCH_EVERY:
         row.last_seen_at = now
@@ -120,11 +131,13 @@ def current_user(request: Request, session: Session = Depends(get_session)) -> C
 def create_session(session: Session, user: User, method: str, user_agent: str | None,
                    id_token: str | None = None) -> str:
     """Start a session for this user; returns the token for the cookie."""
+    check_can_sign_in(session, user, method)
     token = secrets.token_urlsafe(32)
     now = utcnow()
     session.add(UserSession(
         id=_hash(token), user_id=user.id, created_at=now, last_seen_at=now,
-        expires_at=now + timedelta(hours=settings.session_hours), method=method,
+        expires_at=now + timedelta(hours=settings.sso_session_hours if method == "sso" else settings.session_hours),
+        method=method,
         user_agent=(user_agent or "")[:300] or None, id_token=id_token,
     ))
     user.last_login_at = now
@@ -135,6 +148,20 @@ def create_session(session: Session, user: User, method: str, user_agent: str | 
     log.info("Signed in", extra={"event": "signed_in", "user_id": user.id, "tenant_id": user.tenant_id,
                                  "method": method})
     return token
+
+
+def check_can_sign_in(session: Session, user: User, method: str) -> None:
+    """Rules that apply however someone signs in (Chapter 13)."""
+    if user.disabled_at is not None:
+        raise SignInFailed("Your Ledgerline account has been deactivated by your administrator.", status=403)
+    tenant = session.get(Tenant, user.tenant_id)
+    if tenant is not None and tenant.deletion_requested_at is not None:
+        raise SignInFailed("This organisation's Ledgerline account is being closed.", status=403)
+    if method != "sso" and sso.enforced_for(session, user.tenant_id):
+        log.info("Sign-in refused: the tenant enforces SSO", extra={"event": "sso_required", "user_id": user.id,
+                                                                    "method": method})
+        raise SignInFailed("Your organisation signs in to Ledgerline with single sign-on. "
+                           "Use \"Sign in with your work email\".", status=403)
 
 
 def end_session(session: Session, token: str | None) -> UserSession | None:
@@ -160,17 +187,28 @@ def delete_expired(session: Session) -> int:
 
 
 class _Provider:
-    """The provider's configuration (its discovery document) and signing keys, cached."""
+    """A provider's configuration (its discovery document) and signing keys, cached."""
 
-    def __init__(self):
+    def __init__(self, url: str | None = None):
+        self.url = url  # None: Ledgerline's own (OIDC_DISCOVERY_URL)
         self._config: dict | None = None
         self._fetched = 0.0
         self._jwks: jwt.PyJWKClient | None = None
 
     def config(self) -> dict:
         if self._config is None or time.monotonic() - self._fetched > 3600:
-            response = httpx.get(settings.oidc_discovery_url, timeout=10)
-            response.raise_for_status()
+            url = self.url or settings.oidc_discovery_url
+            try:
+                response = httpx.get(url, timeout=10)
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                # The provider is down or unreachable (ours, or a customer's).
+                # Say so, rather than a 500: nothing is wrong with Ledgerline,
+                # and trying again shortly is the right advice.
+                log.warning("Sign-in provider unreachable: %s", exc.__class__.__name__,
+                            extra={"event": "idp_unreachable", "discovery_url": url})
+                raise SignInFailed("The sign-in service isn't responding right now. Please try again in a minute.",
+                                   status=503) from exc
             self._config, self._fetched = response.json(), time.monotonic()
             self._jwks = jwt.PyJWKClient(self._config["jwks_uri"], cache_keys=True, lifespan=3600)
         return self._config
@@ -181,6 +219,22 @@ class _Provider:
 
 
 provider = _Provider()
+_customer_providers: dict[str, _Provider] = {}
+
+
+def provider_for(connection: SsoConnection | None) -> _Provider:
+    if connection is None:
+        return provider
+    if connection.discovery_url not in _customer_providers:
+        _customer_providers[connection.discovery_url] = _Provider(connection.discovery_url)
+    return _customer_providers[connection.discovery_url]
+
+
+def _client(connection: SsoConnection | None) -> tuple[str, str]:
+    """(client ID, client secret) for Ledgerline's provider or a customer's."""
+    if connection is None:
+        return settings.oidc_client_id, settings.oidc_client_secret
+    return connection.client_id, sso.client_secret(connection)
 
 
 def oidc_enabled() -> bool:
@@ -199,18 +253,19 @@ def safe_return_to(value: str | None) -> str:
     return "/invoices"
 
 
-def begin_login(session: Session, request: Request, return_to: str | None) -> tuple[str, str]:
+def begin_login(session: Session, request: Request, return_to: str | None,
+                connection: SsoConnection | None = None, login_hint: str | None = None) -> tuple[str, str]:
     """Returns (the provider URL to send the browser to, the state for the browser's cookie)."""
     state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)  # PKCE: proves the code is redeemed by whoever asked for it
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     session.execute(delete(LoginRequest).where(LoginRequest.created_at < utcnow() - LOGIN_REQUEST_TTL))
     session.add(LoginRequest(state_hash=_hash(state), nonce=nonce, code_verifier=verifier,
-                             return_to=safe_return_to(return_to)))
+                             return_to=safe_return_to(return_to), connection_id=connection.id if connection else None))
     session.commit()
     params = {
         "response_type": "code",
-        "client_id": settings.oidc_client_id,
+        "client_id": _client(connection)[0],
         "redirect_uri": redirect_uri(request),
         "scope": "openid email profile",
         "state": state,
@@ -218,11 +273,13 @@ def begin_login(session: Session, request: Request, return_to: str | None) -> tu
         "code_challenge": challenge,
         "code_challenge_method": "S256",
     }
-    return f"{provider.config()['authorization_endpoint']}?{urlencode(params)}", state
+    if login_hint:
+        params["login_hint"] = login_hint  # the provider can pre-fill the email they typed
+    return f"{provider_for(connection).config()['authorization_endpoint']}?{urlencode(params)}", state
 
 
-def finish_login(session: Session, request: Request, code: str, state: str) -> tuple[User, str, str]:
-    """The provider sent the browser back. Returns (the user, where to go next, the ID token)."""
+def finish_login(session: Session, request: Request, code: str, state: str) -> tuple[User, str, str, str]:
+    """The provider sent the browser back. Returns (the user, where to go next, the ID token, the method)."""
     # 1. This browser started this sign-in (the state matches its cookie), and
     #    it's one we issued, recently, and haven't used yet.
     if not state or not secrets.compare_digest(state, request.cookies.get(STATE_COOKIE, "")):
@@ -233,13 +290,20 @@ def finish_login(session: Session, request: Request, code: str, state: str) -> t
     session.delete(pending)
     session.commit()
 
+    # The provider this sign-in was sent to: Ledgerline's, or a customer's (Chapter 13).
+    connection = session.get(SsoConnection, pending.connection_id) if pending.connection_id else None
+    if pending.connection_id and connection is None:
+        raise SignInFailed("Your organisation's sign-in has changed. Please try again.")
+    prov = provider_for(connection)
+    client_id, client_secret = _client(connection)
+
     # 2. Swap the code for tokens, server to server, with our client secret and the PKCE verifier.
-    config = provider.config()
+    config = prov.config()
     response = httpx.post(
         config["token_endpoint"],
         data={"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri(request),
-              "code_verifier": pending.code_verifier, "client_id": settings.oidc_client_id},
-        auth=(settings.oidc_client_id, settings.oidc_client_secret),
+              "code_verifier": pending.code_verifier, "client_id": client_id},
+        auth=(client_id, client_secret),
         timeout=10,
     )
     if response.status_code != 200:
@@ -251,8 +315,8 @@ def finish_login(session: Session, request: Request, code: str, state: str) -> t
     #    issuer, not expired, and carrying the nonce we generated.
     try:
         claims = jwt.decode(
-            id_token, provider.signing_key(id_token), algorithms=["RS256"],
-            audience=settings.oidc_client_id, issuer=config["issuer"], leeway=60,
+            id_token, prov.signing_key(id_token), algorithms=["RS256"],
+            audience=client_id, issuer=config["issuer"], leeway=60,
             options={"require": ["exp", "iat", "sub", "aud", "iss"]},
         )
     except (jwt.PyJWTError, TypeError) as exc:
@@ -261,8 +325,16 @@ def finish_login(session: Session, request: Request, code: str, state: str) -> t
     if not secrets.compare_digest(claims.get("nonce", ""), pending.nonce):
         raise SignInFailed("Sign-in couldn't be verified. Please try again.")
 
-    # 4. Which Ledgerline user is this? The provider's subject ID once linked;
-    #    the first time, a verified email that matches someone we invited.
+    # 4. Which Ledgerline user is this? Through a customer's provider, its
+    #    connection's rules decide (app/sso.py): only its own tenant, only its
+    #    own domains.
+    if connection is not None:
+        try:
+            return sso.resolve_user(session, connection, claims), pending.return_to, id_token, "sso"
+        except sso.SsoRefused as exc:
+            raise SignInFailed(str(exc), status=403) from exc
+    #    Through Ledgerline's own: the provider's subject ID once linked; the
+    #    first time, a verified email that matches someone we invited.
     subject = f"{claims['iss']}|{claims['sub']}"
     user = session.scalar(select(User).where(User.oidc_subject == subject))
     if user is None:
@@ -276,12 +348,15 @@ def finish_login(session: Session, request: Request, code: str, state: str) -> t
             log.info("Sign-in by someone with no account", extra={"event": "signin_no_account"})
             raise SignInFailed("You've signed in, but you don't have a Ledgerline account yet. "
                                "Ask an administrator at your company to invite you.", status=403)
+        if sso.enforced_for(session, user.tenant_id) or (user.oidc_subject and sso.has_connection(session, user.tenant_id)):
+            raise SignInFailed("Your organisation signs in to Ledgerline with single sign-on. "
+                               "Use \"Sign in with your work email\".", status=403)
         if user.oidc_subject:  # linked to a different identity already
             raise SignInFailed("This email is linked to a different sign-in. Contact your administrator.",
                                status=403)
         user.oidc_subject = subject
         log.info("Linked sign-in identity", extra={"event": "identity_linked", "user_id": user.id})
-    return user, pending.return_to, id_token
+    return user, pending.return_to, id_token, "oidc"
 
 
 def logout_url(request: Request, id_token: str | None) -> str | None:

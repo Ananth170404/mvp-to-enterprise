@@ -43,6 +43,7 @@ def _settings(**overrides) -> Settings:
         oidc_discovery_url="https://idp.example/.well-known/openid-configuration", oidc_client_id="c",
         oidc_client_secret="s", public_base_url="https://app.example", oidc_logout_url=None,
         session_hours=12, session_idle_minutes=120, trusted_proxy_hops=2,
+        encryption_key="k", audit_signing_key="k",
     )
     base.update(overrides)
     return Settings(**base)
@@ -56,6 +57,8 @@ def test_production_refuses_dangerous_config():
         validate(_settings(llm_provider="fake"))
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
         validate(_settings(gemini_api_key=None))
+    with pytest.raises(RuntimeError, match="AUDIT_SIGNING_KEY"):
+        validate(_settings(audit_signing_key=None))
 
 
 def test_deployed_environments_refuse_unsafe_shortcuts():

@@ -4,15 +4,15 @@
 <div class="card narrow-card">
   <h1>Sign in</h1>
   {% if error %}<p class="flag error" role="alert">{{ error }}</p>{% endif %}
-  {% if oidc %}
-  <p class="muted">You'll sign in on your company's sign-in page, then come straight back here.</p>
   <form method="get" action="/auth/login">
     <input type="hidden" name="next" value="{{ next }}">
-    <button type="submit">Sign in</button>
+    <p><label for="email">Work email</label><br>
+      <input id="email" name="email" type="email" autocomplete="username" placeholder="you@company.com"></p>
+    <p class="muted">If your company signs in with its own system (single sign-on), you'll go there, then come straight back.</p>
+    <button type="submit">Continue</button>
   </form>
-  {% endif %}
   {% if dev_login and users %}
-  {% if oidc %}<hr class="spaced">{% endif %}
+  <hr class="spaced">
   <h2 class="h2-small">Development sign-in</h2>
   <p class="muted">Picks a seeded user without a password. Only when <code>DEV_LOGIN=true</code>;
     the app refuses to start that way in production.</p>

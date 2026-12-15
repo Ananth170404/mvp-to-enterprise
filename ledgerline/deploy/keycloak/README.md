@@ -10,6 +10,7 @@ back. Guide Chapter 7.
 | priya@acme.example | priya-local-pw | Acme clerk |
 | arjun@acme.example | arjun-local-pw | Acme approver |
 | meera@globex.example | meera-local-pw | Globex approver |
+| anita@acme.example | anita-local-pw | Acme admin (Chapter 13) |
 | outsider@example.com | outsider-local-pw | known to Keycloak, not invited to Ledgerline |
 
 These passwords and the client secret exist only for local development; they
@@ -44,3 +45,22 @@ To pick up changes to this file without losing anything else: `docker compose
 up -d --force-recreate keycloak`. Keycloak's development mode keeps its data
 inside the container, so a new container imports the realm again; the fixed
 user IDs keep everyone's links to Ledgerline.
+
+## Globex's own identity provider (Chapter 13)
+
+A second realm, `globex` ([`globex-realm.json`](globex-realm.json)), plays
+the part of a customer's company sign-in (their Okta or Entra ID). Ledgerline
+is one client in it, as it would be in a real customer's provider. Its ID
+tokens carry a `groups` claim.
+
+| Sign in as | Password | Groups | What Ledgerline should do |
+|---|---|---|---|
+| meera@globex.example | meera-globex-pw | ap-approvers | Existing user: link to this provider; approver |
+| ravi@globex.example | ravi-globex-pw | finance | New: create on first sign-in (JIT), clerk |
+| kiran@globex.example | kiran-globex-pw | it-admins | New: create on first sign-in, admin |
+| priya@acme.example | fake-priya-pw | ap-approvers | Refuse: Globex's provider can't vouch for an Acme address |
+
+The last one is a deliberate attack: an administrator at one customer creating
+an account, in their own provider, with another customer's email address.
+
+The passwords and client secret (`globex-local-client-secret`) are local only.

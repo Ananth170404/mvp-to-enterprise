@@ -137,6 +137,8 @@ services:
       - "8180:8180"
     volumes:
       - ./deploy/keycloak/ledgerline-realm.json:/opt/keycloak/data/import/ledgerline-realm.json:ro
+      # Chapter 13: a second realm playing Globex's own identity provider.
+      - ./deploy/keycloak/globex-realm.json:/opt/keycloak/data/import/globex-realm.json:ro
 
   # Ledgerline's MCP server (Chapter 10): tools for outside AI agents, behind
   # OAuth. Same image as the API, its own process and port: its own attack
