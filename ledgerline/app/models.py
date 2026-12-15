@@ -25,6 +25,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -157,6 +158,10 @@ class Invoice(Base):
         Index("ix_invoices_tenant_id_created_at", "tenant_id", "created_at"),
         Index("ix_invoices_tenant_id_status_created_at", "tenant_id", "status", "created_at"),
         Index("ix_invoices_tenant_id_vendor_tax_id", "tenant_id", "vendor_tax_id"),
+        # Uploaded but never queued: what the worker re-sends (migration 0009, Chapter 11).
+        Index("ix_invoices_unqueued", "status_changed_at",
+              postgresql_where=text("status = 'uploaded' AND queued_at IS NULL"),
+              sqlite_where=text("status = 'uploaded' AND queued_at IS NULL")),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
