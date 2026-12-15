@@ -1,3 +1,8 @@
+locals {
+  # Every alarm says which runbook section to open (Chapter 14).
+  runbooks = trimsuffix(var.runbook_base_url, "/")
+}
+
 # Chapter 3: observability for staging.
 #
 #   alerts      SNS topic -> your email. Every alarm below notifies it.
@@ -128,7 +133,7 @@ resource "aws_cloudwatch_metric_alarm" "availability_burn" {
   for_each = local.burn_alarms
 
   alarm_name          = "${local.name}-availability-${each.key}-burn"
-  alarm_description   = "${each.value.description} SLO: 99.5% of requests without a 5xx. Runbook: guide/03b-observability-on-aws.md#runbooks"
+  alarm_description   = "${each.value.description} SLO: 99.5% of requests without a 5xx. Runbook: ${local.runbooks}/web.md#availability-burn"
   comparison_operator = "GreaterThanThreshold"
   threshold           = each.value.burn_rate * local.slo_error_budget
   evaluation_periods  = 1
@@ -177,7 +182,7 @@ resource "aws_cloudwatch_metric_alarm" "availability_burn" {
 
 resource "aws_cloudwatch_metric_alarm" "latency_p95" {
   alarm_name          = "${local.name}-latency-p95"
-  alarm_description   = "95th percentile response time above 2 s for 15 minutes."
+  alarm_description   = "95th percentile response time above 2 s for 15 minutes. Runbook: ${local.runbooks}/web.md#latency-p95"
   namespace           = "AWS/ApplicationELB"
   metric_name         = "TargetResponseTime"
   dimensions          = local.alb_dimensions
@@ -195,7 +200,7 @@ resource "aws_cloudwatch_metric_alarm" "latency_p95" {
 
 resource "aws_cloudwatch_metric_alarm" "no_healthy_targets" {
   alarm_name          = "${local.name}-no-healthy-targets"
-  alarm_description   = "No app task is passing /readyz: the site is down or can't reach the database."
+  alarm_description   = "No app task is passing /readyz: the site is down or can't reach the database. Runbook: ${local.runbooks}/web.md#no-healthy-targets"
   namespace           = "AWS/ApplicationELB"
   metric_name         = "HealthyHostCount"
   dimensions          = local.tg_dimensions
@@ -214,7 +219,7 @@ resource "aws_cloudwatch_metric_alarm" "no_healthy_targets" {
 # SLO: 95% of invoices reach a result within 2 minutes of upload.
 resource "aws_cloudwatch_metric_alarm" "extraction_slow" {
   alarm_name          = "${local.name}-extraction-p95-slow"
-  alarm_description   = "95th percentile extraction time above 2 minutes over the last hour (SLO: 95% within 2 minutes)."
+  alarm_description   = "95th percentile extraction time above 2 minutes over the last hour (SLO: 95% within 2 minutes). Runbook: ${local.runbooks}/jobs.md#extraction-slow"
   namespace           = local.metric_namespace
   metric_name         = "ExtractionDuration"
   extended_statistic  = "p95"
@@ -230,7 +235,7 @@ resource "aws_cloudwatch_metric_alarm" "extraction_slow" {
 
 resource "aws_cloudwatch_metric_alarm" "extraction_failures" {
   alarm_name          = "${local.name}-extraction-failure-rate"
-  alarm_description   = "More than 20% of extractions failed in the last hour (at least 5 extractions). Check the provider, the model and recent prompt changes."
+  alarm_description   = "More than 20% of extractions failed in the last hour (at least 5 extractions). Check the provider, the model and recent prompt changes. Runbook: ${local.runbooks}/jobs.md#extraction-failures"
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0.2
   evaluation_periods  = 1
@@ -267,7 +272,7 @@ resource "aws_cloudwatch_metric_alarm" "extraction_failures" {
 
 resource "aws_cloudwatch_metric_alarm" "llm_cost" {
   alarm_name          = "${local.name}-llm-cost-per-hour"
-  alarm_description   = "Estimated LLM spend in the last hour is above USD ${var.llm_cost_alarm_usd_per_hour}. Possible loop, abuse or leaked key."
+  alarm_description   = "Estimated LLM spend in the last hour is above USD ${var.llm_cost_alarm_usd_per_hour}. Possible loop, abuse or leaked key. Runbook: ${local.runbooks}/llm.md#llm-cost"
   namespace           = local.metric_namespace
   metric_name         = "LlmCostUsd"
   statistic           = "Sum"
@@ -282,7 +287,7 @@ resource "aws_cloudwatch_metric_alarm" "llm_cost" {
 
 resource "aws_cloudwatch_metric_alarm" "error_logs" {
   alarm_name          = "${local.name}-error-logs"
-  alarm_description   = "More than 10 ERROR log lines in 15 minutes. Details: Sentry, or the 'Ledgerline/Errors' saved query."
+  alarm_description   = "More than 10 ERROR log lines in 15 minutes. Details: Sentry, or the 'Ledgerline/Errors' saved query. Runbook: ${local.runbooks}/web.md#error-logs"
   namespace           = local.metric_namespace
   metric_name         = "ErrorLogLines"
   statistic           = "Sum"
@@ -402,7 +407,7 @@ resource "aws_synthetics_canary" "uptime" {
 
 resource "aws_cloudwatch_metric_alarm" "uptime" {
   alarm_name          = "${local.name}-uptime"
-  alarm_description   = "The external check of /readyz through CloudFront failed twice in a row. Users can't reach the site."
+  alarm_description   = "The external check of /readyz through CloudFront failed twice in a row. Users can't reach the site. Runbook: ${local.runbooks}/web.md#uptime"
   namespace           = "CloudWatchSynthetics"
   metric_name         = "SuccessPercent"
   dimensions          = { CanaryName = aws_synthetics_canary.uptime.name }

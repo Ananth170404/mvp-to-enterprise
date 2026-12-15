@@ -29,6 +29,21 @@ DESIRED_COUNT="${DESIRED_COUNT:-1}"
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
 
+# Chapter 14: is the environment's database running? Staging's is stopped
+# between sessions to save money (Chapter 3), and deploying then fails 2-3
+# minutes in, at the migration, with a timeout. Say what's wrong in seconds.
+# (12 of staging's first 23 deployments failed this way; guide 14, part 2.)
+DB_INSTANCE="${DB_INSTANCE:-$CLUSTER}"
+db_status="$(aws rds describe-db-instances --db-instance-identifier "$DB_INSTANCE" \
+  --query 'DBInstances[0].DBInstanceStatus' --output text 2>/dev/null || echo unknown)"
+if [ "$db_status" != "available" ] && [ "$db_status" != "unknown" ]; then
+  msg="Not deployed: the database $DB_INSTANCE is '$db_status' (paused?). Start it, wait until it's 'available', then re-run this job."
+  echo "::error title=Environment paused::$msg"
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+  exit 1
+fi
+echo "Database $DB_INSTANCE: $db_status"
+
 # Copy the latest revision of a family, swap the image, register it.
 # Terraform owns everything else in the definition (settings, secrets, sizes).
 # Only containers running OUR image are changed; sidecars (the CloudWatch

@@ -198,6 +198,27 @@ jobs:
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_REGION != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to compare with the previous push
+      # Chapter 14: a push that only changes the guide (or other Markdown)
+      # doesn't publish or deploy. Half of staging's failed deployments were
+      # guide pushes, made while staging was paused (guide 14, part 2).
+      - name: Does this push change anything that runs?
+        id: changes
+        working-directory: .
+        run: |
+          before="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" != "push" ] || [ -z "$before" ] || ! git cat-file -e "$before" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed="$(git diff --name-only "$before" "${{ github.sha }}")"
+          echo "$changed"
+          if echo "$changed" | grep -qvE '^guide/|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Only documentation changed: not publishing or deploying." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Build the runtime image, tagged with the commit SHA
         run: |
           docker build --target runtime \
@@ -250,7 +271,7 @@ jobs:
       # github_ci.tf explains why not OIDC on this account). Secrets are never
       # given to pull requests from forks, and only these main-branch steps use them.
       - name: Log in to AWS
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && steps.changes.outputs.code == 'true'
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -258,11 +279,11 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - name: Log in to Amazon ECR
         id: ecr
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && steps.changes.outputs.code == 'true'
         uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
       - name: Push the tested image, tagged with the commit SHA
         id: push
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && steps.changes.outputs.code == 'true'
         run: |
           tagged="${{ steps.ecr.outputs.registry }}/ledgerline:${{ github.sha }}"
           docker tag "ledgerline:${{ github.sha }}" "$tagged"

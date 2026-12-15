@@ -91,7 +91,8 @@ module "network" {
 # ---------------------------------------------------------------- the environment
 
 module "env" {
-  source = "../modules/environment"
+  runbook_base_url = "https://github.com/Ananth170404/mvp-to-enterprise/blob/main/ledgerline/docs/runbooks" # Chapter 14
+  source           = "../modules/environment"
 
   environment = "production"
   region      = var.region

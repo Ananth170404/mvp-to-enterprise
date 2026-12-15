@@ -21,6 +21,7 @@ ledgerline/data/load/
 ledgerline/data/costs/
 ledgerline/data/exports/
 ledgerline/data/deletions/
+ledgerline/data/incidents/
 *.db
 
 # OS / editors

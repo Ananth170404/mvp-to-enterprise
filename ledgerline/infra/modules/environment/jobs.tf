@@ -51,7 +51,7 @@ resource "aws_sqs_queue_redrive_allow_policy" "jobs_dlq" {
 # invoice stuck until someone looks (runbook: guide 6B, "Dead letters").
 resource "aws_cloudwatch_metric_alarm" "jobs_dead_letters" {
   alarm_name          = "${local.name}-jobs-dead-letters"
-  alarm_description   = "Jobs failed 3 times and were moved to the dead-letter queue. Read the worker's job_failed / job_poison logs, fix the cause, then redrive. Runbook: guide/06b-architecture-demos.md"
+  alarm_description   = "Jobs failed 3 times and were moved to the dead-letter queue. Read the worker's job_failed / job_poison logs, fix the cause, then redrive. Runbook: ${local.runbooks}/jobs.md#dead-letters"
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
   dimensions          = { QueueName = aws_sqs_queue.jobs_dlq.name }
@@ -69,7 +69,7 @@ resource "aws_cloudwatch_metric_alarm" "jobs_dead_letters" {
 # Workers aren't keeping up (or aren't running): users are waiting.
 resource "aws_cloudwatch_metric_alarm" "jobs_backlog_age" {
   alarm_name          = "${local.name}-jobs-oldest-waiting"
-  alarm_description   = "The oldest waiting job is over 15 minutes old: workers are down, failing to start, or too few. Check the worker service's events and tasks. Runbook: guide/06b-architecture-demos.md"
+  alarm_description   = "The oldest waiting job is over 15 minutes old: workers are down, failing to start, or too few. Check the worker service's events and tasks. Runbook: ${local.runbooks}/jobs.md#oldest-waiting"
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateAgeOfOldestMessage"
   dimensions          = { QueueName = aws_sqs_queue.jobs.name }

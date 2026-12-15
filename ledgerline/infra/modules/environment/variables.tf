@@ -145,3 +145,9 @@ variable "fake_llm_delay_seconds" {
   type        = number
   default     = 0
 }
+
+variable "runbook_base_url" {
+  description = "Where the on-call runbooks are (ledgerline/docs/runbooks); every alarm's description links its section. A URL people can open from the alert email."
+  type        = string
+  default     = "ledgerline/docs/runbooks"
+}

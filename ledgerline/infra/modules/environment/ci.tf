@@ -38,6 +38,11 @@ data "aws_iam_policy_document" "ci_deploy" {
     resources = [aws_ecs_service.app.id, aws_ecs_service.worker.id]
   }
   statement {
+    sid       = "IsTheDatabaseRunning" # deploy_ecs.sh checks before deploying (Chapter 14)
+    actions   = ["rds:DescribeDBInstances"]
+    resources = [aws_db_instance.main.arn]
+  }
+  statement {
     sid       = "ReadMigrationLogs" # printed in CI when a migration fails
     actions   = ["logs:GetLogEvents"]
     resources = ["${aws_cloudwatch_log_group.app.arn}:log-stream:migrate/*"]

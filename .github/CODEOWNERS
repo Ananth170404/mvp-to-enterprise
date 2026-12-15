@@ -1,0 +1,18 @@
+# Who must review changes to what (guide Chapter 14). GitHub asks these people
+# for a review automatically; with "require review from code owners" on in the
+# ruleset, a pull request can't merge without one of them.
+#
+# Solo today, so everything is one person. As the team grows, the lines below
+# are where it shows: give each area to the people who carry its pager.
+
+*                                   @Ananth170404
+
+# Changes that can lose data, open a hole or cost money get a second pair of eyes.
+/ledgerline/migrations/             @Ananth170404
+/ledgerline/infra/                  @Ananth170404
+/ledgerline/app/auth.py             @Ananth170404
+/ledgerline/app/sso.py              @Ananth170404
+/ledgerline/app/security.py         @Ananth170404
+/ledgerline/app/tenant_data.py      @Ananth170404
+/ledgerline/scripts/db_roles.sql    @Ananth170404
+/.github/                           @Ananth170404
