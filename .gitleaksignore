@@ -1,0 +1,8 @@
+# Findings reviewed and accepted (guide Chapter 14, part 2). One fingerprint per
+# line: commit:file:rule:line. Only for things that are not secrets; a real
+# secret in history is rotated, not ignored.
+#
+# Chapter 13's first version of app/keys.py hard-coded two development-only
+# keys (public by design, refused in production). Since replaced by derived keys.
+a535005095d2ee95e748523e610e524c9eab637c:ledgerline/app/keys.py:generic-api-key:32
+a535005095d2ee95e748523e610e524c9eab637c:ledgerline/app/keys.py:generic-api-key:33

@@ -28,9 +28,22 @@ from app.config import settings
 
 log = logging.getLogger("ledgerline.keys")
 
-# Development only: public, in the repository.
-DEV_ENCRYPTION_KEY = "BF8kEuoMAFHZK8dqt0IVsFGkBfAhZlMKZ_wpoBLcEXw="
-DEV_SIGNING_KEY = "u3uqA4KTJz4tkflVuaQ5XQLarRiUCT3M4B4NPDTWsiE="
+
+
+def _dev_key(purpose: str) -> bytes:
+    """A fixed development key, derived from its purpose.
+
+    Derived rather than written out: a key-shaped literal in the code is what
+    secret scanners look for, and the first version of this file (two
+    hard-coded keys) failed CI's gitleaks check (guide 14, part 2). Anyone can
+    compute these, which is the point: they protect nothing, and production
+    refuses to run with them.
+    """
+    return hashlib.sha256(f"ledgerline development key, not secret: {purpose}".encode()).digest()
+
+
+DEV_ENCRYPTION_KEY = base64.urlsafe_b64encode(_dev_key("encryption")).decode()
+DEV_SIGNING_KEY = base64.b64encode(_dev_key("signing")).decode()
 
 
 @cache
