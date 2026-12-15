@@ -191,7 +191,7 @@ def main() -> None:
 
     Base.metadata.create_all(engine)
     session = SessionLocal()
-    tenant = Tenant(name="Acme Manufacturing Pvt Ltd", tax_id="33AABCA1234D1ZK")
+    tenant = Tenant(name="Acme Manufacturing Pvt Ltd", tax_id="33AABCA1234D1ZK", plan="pro")
     session.add(tenant)
     session.flush()
     clerk = User(tenant_id=tenant.id, email="eval@acme.example", name="Eval", role="approver")

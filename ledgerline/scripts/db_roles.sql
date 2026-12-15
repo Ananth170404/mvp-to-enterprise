@@ -43,5 +43,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE ledgerline IN SCHEMA public
 -- The audit log is append-only for the app at the permission level too,
 -- on top of the trigger.
 REVOKE UPDATE, DELETE ON audit_events FROM ledgerline_app;
+-- So is the usage meter that bills are computed from (Chapter 12).
+REVOKE UPDATE, DELETE ON usage_events FROM ledgerline_app;
 -- Nor should the app rewrite migration history.
 REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM ledgerline_app;

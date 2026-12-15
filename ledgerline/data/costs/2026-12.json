@@ -1,0 +1,98 @@
+{
+  "period": "2026-12",
+  "invoices": 85,
+  "infra_usd": "31.65",
+  "model_usd": "0.050043",
+  "revenue_usd": "107.6318622174381054897739505",
+  "usd_inr": "92.9",
+  "priced_invoices": 38,
+  "model_per_invoice_usd": {
+    "mean": "0.001316921052631578947368421053",
+    "p50": "0.001218",
+    "p95": "0.004544",
+    "max": "0.004904"
+  },
+  "all_in_per_invoice_usd": "0.3729416823529411764705882353",
+  "at_volume": [
+    {
+      "invoices": 100,
+      "per_invoice_usd": "0.3178169210526315789473684211"
+    },
+    {
+      "invoices": 1000,
+      "per_invoice_usd": "0.03296692105263157894736842105"
+    },
+    {
+      "invoices": 10000,
+      "per_invoice_usd": "0.004481921052631578947368421053"
+    },
+    {
+      "invoices": 100000,
+      "per_invoice_usd": "0.001633421052631578947368421053"
+    }
+  ],
+  "tenants": [
+    {
+      "tenant": "Acme Manufacturing Pvt Ltd",
+      "plan": "pro",
+      "invoices": 60,
+      "duplicates": 10,
+      "refused": 0,
+      "extraction_calls": 49,
+      "agent_runs": 0,
+      "model_usd": "0.050043",
+      "infra_usd": "22.34117647058823529411764706",
+      "cost_usd": "22.39121947058823529411764706",
+      "cost_per_invoice_usd": "0.3731869911764705882352941177",
+      "revenue_usd": "107.6318622174381054897739505",
+      "margin": "0.7919647675949947935970067595"
+    },
+    {
+      "tenant": "Globex Retail LLP",
+      "plan": "trial",
+      "invoices": 25,
+      "duplicates": 3,
+      "refused": 5,
+      "extraction_calls": 6,
+      "agent_runs": 0,
+      "model_usd": "0",
+      "infra_usd": "9.308823529411764705882352941",
+      "cost_usd": "9.308823529411764705882352941",
+      "cost_per_invoice_usd": "0.3723529411764705882352941176",
+      "revenue_usd": "0E+1",
+      "margin": null
+    }
+  ],
+  "plans": [
+    {
+      "plan": "trial",
+      "price_usd": "0E+1",
+      "included": 25,
+      "price_per_invoice_usd": "0E+1",
+      "overage_usd": null,
+      "model_cost_at_full_use_usd": "0.03292302631578947368421052632",
+      "contribution_usd": "-0.03292302631578947368421052632",
+      "tenants_to_cover_infra": null
+    },
+    {
+      "plan": "starter",
+      "price_usd": "26.89989235737351991388589882",
+      "included": 300,
+      "price_per_invoice_usd": "0.0896663078579117330462863294",
+      "overage_usd": "0.1076426264800861141011840689",
+      "model_cost_at_full_use_usd": "0.3950763157894736842105263159",
+      "contribution_usd": "26.50481604158404622967537250",
+      "tenants_to_cover_infra": "1.194122605882023491621353275"
+    },
+    {
+      "plan": "pro",
+      "price_usd": "107.6318622174381054897739505",
+      "included": 1500,
+      "price_per_invoice_usd": "0.07175457481162540365984930033",
+      "overage_usd": "0.07534983853606027987082884822",
+      "model_cost_at_full_use_usd": "1.975381578947368421052631580",
+      "contribution_usd": "105.6564806384907370687213189",
+      "tenants_to_cover_infra": "0.2995556903725778718057149728"
+    }
+  ]
+}

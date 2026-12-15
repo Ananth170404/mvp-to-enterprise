@@ -53,8 +53,8 @@ def db():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     session = SessionLocal()
-    acme = Tenant(name="Acme Manufacturing Pvt Ltd", tax_id="33AABCA1234D1ZK")
-    globex = Tenant(name="Globex Retail LLP", tax_id="29AAGFG5678H1ZW")
+    acme = Tenant(name="Acme Manufacturing Pvt Ltd", tax_id="33AABCA1234D1ZK", plan="pro")
+    globex = Tenant(name="Globex Retail LLP", tax_id="29AAGFG5678H1ZW", plan="pro")
     session.add_all([acme, globex])
     session.flush()
     users = {

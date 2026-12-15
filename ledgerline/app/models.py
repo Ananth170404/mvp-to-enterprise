@@ -48,6 +48,9 @@ class Tenant(Base):
     name: Mapped[str] = mapped_column(String(200))
     # The tenant's own GSTIN, used to decide CGST+SGST vs IGST.
     tax_id: Mapped[str | None] = mapped_column(String(20))
+    # Which plan they pay for (app/plans.py, Chapter 12). Changed by
+    # `python -m app.metering set-plan`, which records it in the audit log.
+    plan: Mapped[str] = mapped_column(String(20), default="trial", server_default="trial")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -248,6 +251,32 @@ class ExtractionRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     invoice: Mapped[Invoice] = relationship(back_populates="extraction_runs")
+
+
+class UsageEvent(Base):
+    """One billable (or deliberately free) thing a tenant did (Chapter 12).
+
+    The meter that the bill is computed from. Insert-only, like the audit log:
+    the app's database user can't update or delete rows (scripts/db_roles.sql),
+    so a bill can always be recomputed and explained. `period` is the billing
+    month in the billing time zone, fixed when the event happens, so a late
+    report can't move it into another month. `ref` (the invoice) is unique per
+    kind, so a retried request can't count the same invoice twice.
+    """
+
+    __tablename__ = "usage_events"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "kind", "ref"),
+        Index("ix_usage_events_tenant_period", "tenant_id", "period", "kind"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    kind: Mapped[str] = mapped_column(String(30))  # invoice | duplicate | refused
+    ref: Mapped[str | None] = mapped_column(String(36))
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    period: Mapped[str] = mapped_column(String(7))  # "2026-12"
+    plan: Mapped[str] = mapped_column(String(20))  # the plan when it happened
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class AuditEvent(Base):

@@ -11,6 +11,13 @@ file twice is, by design, the same invoice (app/main.py). It signs in with
 the development login, so it only works where DEV_LOGIN is on: local
 development (and staging before Chapter 7 turned the dev login off there). Uploads are quick; the extraction happens later, on
 the workers, which is the point.
+
+Chapter 12 adds:
+  --duplicates N   send N of the files a second time (answered without a model call)
+  --parallel N     send N uploads at a time (two uploads racing for the last
+                   invoice of a plan must not both get it)
+  --keep-going     don't stop at the first refused upload; count the answers
+                   (a trial tenant past its plan's limit gets 402)
 """
 
 import argparse
@@ -22,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -32,6 +40,9 @@ def main() -> None:
     parser.add_argument("--url", default="http://localhost:8000")
     parser.add_argument("--count", type=int, default=20)
     parser.add_argument("--email", default="priya@acme.example", help="which seeded user uploads")
+    parser.add_argument("--duplicates", type=int, default=0, help="re-send this many of the files")
+    parser.add_argument("--keep-going", action="store_true", help="count refusals instead of stopping")
+    parser.add_argument("--parallel", type=int, default=1, help="uploads in flight at once")
     args = parser.parse_args()
 
     out = Path(tempfile.mkdtemp(prefix="ll-upload-"))
@@ -55,15 +66,30 @@ def main() -> None:
         if not token:
             sys.exit("No CSRF token on /invoices.")
 
+        sends = files + files[:args.duplicates]
+        answers: dict[int, int] = {}
+        first_refusal = None
         started = time.monotonic()
-        for i, path in enumerate(files, 1):
-            response = client.post("/invoices", data={"csrf_token": token.group(1)},
-                                   files={"file": (path.name, path.read_bytes())})
+
+        def send(path: Path) -> httpx.Response:
+            return client.post("/invoices", data={"csrf_token": token.group(1)},
+                               files={"file": (path.name, path.read_bytes())})
+
+        with ThreadPoolExecutor(max_workers=max(1, args.parallel)) as pool:
+            responses = list(pool.map(send, sends))
+        for i, response in enumerate(responses, 1):
+            answers[response.status_code] = answers.get(response.status_code, 0) + 1
             if response.status_code != 303:
-                sys.exit(f"Upload {i} failed: HTTP {response.status_code} {response.text[:200]}")
+                if not args.keep_going:
+                    sys.exit(f"Upload {i} failed: HTTP {response.status_code} {response.text[:200]}")
+                first_refusal = first_refusal or f"upload {i}: HTTP {response.status_code} {response.text[:200]}"
         elapsed = time.monotonic() - started
-    print(f"Uploaded {len(files)} invoices in {elapsed:.1f} s ({elapsed / len(files) * 1000:.0f} ms each). "
-          "Now watch the queue: python -m app.jobs status")
+    print(f"Sent {len(sends)} uploads ({len(files)} new, {len(sends) - len(files)} repeats) in {elapsed:.1f} s "
+          f"({elapsed / len(sends) * 1000:.0f} ms each). Answers: "
+          + ", ".join(f"{n} x HTTP {code}" for code, n in sorted(answers.items())))
+    if first_refusal:
+        print(f"First refusal: {first_refusal}")
+    print("Now watch the queue: python -m app.jobs status")
 
 
 if __name__ == "__main__":

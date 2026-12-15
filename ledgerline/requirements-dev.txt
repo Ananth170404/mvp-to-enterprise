@@ -430,6 +430,10 @@ typing-inspection==0.4.4
     #   fastapi
     #   mcp
     #   pydantic
+tzdata==2026.6
+    # via
+    #   -c requirements.txt
+    #   -r requirements.in
 urllib3==2.8.0
     # via
     #   -c requirements.txt

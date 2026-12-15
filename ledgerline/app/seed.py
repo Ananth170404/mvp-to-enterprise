@@ -19,6 +19,7 @@ TENANTS = [
     {
         "name": "Acme Manufacturing Pvt Ltd",
         "tax_id": "33AABCA1234D1ZK",  # Tamil Nadu
+        "plan": "pro",
         "users": [
             ("priya@acme.example", "Priya (AP clerk)", "clerk"),
             ("arjun@acme.example", "Arjun (Finance approver)", "approver"),
@@ -28,6 +29,7 @@ TENANTS = [
     {
         "name": "Globex Retail LLP",
         "tax_id": "29AAGFG5678H1ZW",  # Karnataka
+        "plan": "trial",
         "users": [("meera@globex.example", "Meera (Globex approver)", "approver")],
         "po_csv": None,
     },
@@ -42,7 +44,7 @@ def seed() -> None:
         for spec in TENANTS:
             tenant = session.scalar(select(Tenant).where(Tenant.name == spec["name"]))
             if tenant is None:
-                tenant = Tenant(name=spec["name"], tax_id=spec["tax_id"])
+                tenant = Tenant(name=spec["name"], tax_id=spec["tax_id"], plan=spec["plan"])
                 session.add(tenant)
                 session.flush()
                 print(f"Created tenant {tenant.name}")

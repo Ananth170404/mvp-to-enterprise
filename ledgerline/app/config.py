@@ -118,6 +118,11 @@ class Settings:
     # extends it while a job runs, so it only matters when a worker dies:
     # then the job is retried after at most this long.
     job_visibility_seconds: int = 120
+    # Billing (Chapter 12): the month an upload is billed in is the month in
+    # this time zone (our customers' midnight, not UTC's), and the rate
+    # app.cost_report uses to put rupee revenue next to dollar costs.
+    billing_timezone: str = "Asia/Kolkata"
+    usd_inr: str = "92.9"
     # Database connections per process (Chapter 11): a pool of this many, plus
     # up to max_overflow more under load. A request that finds them all busy
     # waits up to pool_timeout seconds for one, then fails.
@@ -186,6 +191,8 @@ def load_settings() -> Settings:
         job_queue_url=os.getenv("JOB_QUEUE_URL") or None,
         sqs_endpoint_url=os.getenv("SQS_ENDPOINT_URL") or None,
         job_visibility_seconds=int(os.getenv("JOB_VISIBILITY_SECONDS", "120")),
+        billing_timezone=os.getenv("BILLING_TIMEZONE", "Asia/Kolkata"),
+        usd_inr=os.getenv("USD_INR", "92.9"),
         db_pool_size=int(os.getenv("DB_POOL_SIZE", "5")),
         db_max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "10")),
         db_pool_timeout=float(os.getenv("DB_POOL_TIMEOUT", "5")),

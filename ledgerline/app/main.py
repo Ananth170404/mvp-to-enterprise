@@ -20,12 +20,12 @@ from sqlalchemy import exc as sa_exc
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app import audit, auth, checks, jobs, queries, security, workflow
+from app import audit, auth, checks, jobs, metering, queries, security, workflow
 from app.agent import runner as agent_runner
 from app.auth import COOKIE, STATE_COOKIE, CurrentUser, LoginRequired, SignInFailed, current_user
 from app.config import settings
 from app.db import DatabaseUnavailable, engine, get_session, mark_unavailable
-from app.models import AgentRun, AuditEvent, Document, Invoice, User
+from app.models import AgentRun, AuditEvent, Document, Invoice, Tenant, User
 from app.money import fmt, qty, to_minor
 from app.observability import (
     configure_logging,
@@ -120,6 +120,20 @@ def _login_redirect(request: Request, exc: LoginRequired):
     # Back to where they were going after signing in (GET pages only).
     target = request.url.path if request.method == "GET" else "/invoices"
     return RedirectResponse(f"/login?{urlencode({'next': target})}", status_code=303)
+
+
+# A plan limit (Chapter 12). 402 Payment Required: not a fault, not "slow
+# down" (429), but "this needs a different plan". Counted, so a trial that hits
+# its cap is visible to whoever follows up on upgrades.
+@app.exception_handler(metering.QuotaExceeded)
+def _quota_exceeded(request: Request, exc: metering.QuotaExceeded):
+    log.info("Upload refused: %s plan limit (%d used)", exc.plan.name, exc.used, extra={"event": "quota_exceeded"})
+    return PlainTextResponse(str(exc), status_code=402)
+
+
+@app.exception_handler(metering.FeatureNotInPlan)
+def _feature_not_in_plan(request: Request, exc: metering.FeatureNotInPlan):
+    return PlainTextResponse(str(exc), status_code=402)
 
 
 @app.exception_handler(SignInFailed)
@@ -316,11 +330,13 @@ def list_invoices(
 ):
     invoices = session.scalars(queries.invoice_page(user.tenant_id, status)).all()
     counts = dict(session.execute(queries.status_counts(user.tenant_id)).all())
-    spend = session.scalar(queries.total_spend(user.tenant_id))
+    # What they've used of their plan. (What it cost US, the LLM spend, is ours
+    # to know: it's in app.cost_report, not on the customer's screen.)
+    usage = metering.usage_for(session, session.get(Tenant, user.tenant_id))
     return templates.TemplateResponse(
         request,
         "invoices.html",
-        {"user": user, "invoices": invoices, "counts": counts, "status": status, "spend": spend,
+        {"user": user, "invoices": invoices, "counts": counts, "status": status, "usage": usage,
          "message": request.query_params.get("message")},
     )
 
@@ -332,6 +348,7 @@ def upload_invoice(
     session: Session = Depends(get_session),
 ):
     security.rate_limit(session, "upload", user.id)
+    tenant = session.get(Tenant, user.tenant_id)
     # A plain `def`, not `async def`: everything below blocks (database, file
     # storage, the queue), and FastAPI runs a plain def in a thread pool. In an
     # async def, one hung queue call froze the whole server, health checks
@@ -349,19 +366,30 @@ def upload_invoice(
     existing = session.scalar(select(Document).where(Document.tenant_id == user.tenant_id, Document.sha256 == sha))
     if existing:
         invoice = session.scalar(select(Invoice).where(Invoice.document_id == existing.id))
+        # Free, and metered anyway: how often customers send the same file
+        # twice is what this check saves us (guide 12, cost levers).
+        metering.record(session, tenant, "duplicate")
+        session.commit()
         return RedirectResponse(f"/invoices/{invoice.id}?message=This+exact+file+was+already+uploaded", status_code=303)
 
+    # Over the plan's limit? Checked after the duplicate check (a re-upload is
+    # free, and answered even at the cap) and before storing anything.
+    _refuse_if_over_quota(session, tenant, lock=False)
     key = document_key(user.tenant_id, sha, ext)
     storage.put(key, data, mime)
     doc = Document(
         tenant_id=user.tenant_id, storage_key=key, sha256=sha, mime_type=mime,
         original_filename=(file.filename or "upload")[:500], size_bytes=len(data), uploaded_by=user.id,
     )
+    # Again, holding this tenant's meter lock until the commit, so two uploads
+    # at once can't both take the last invoice of the month.
+    _refuse_if_over_quota(session, tenant, lock=True)
     session.add(doc)
     session.flush()
     invoice = Invoice(tenant_id=user.tenant_id, document_id=doc.id, status="uploaded", flags=[])
     session.add(invoice)
     session.flush()
+    metering.record(session, tenant, "invoice", ref=invoice.id)  # same transaction as the invoice
     audit.record(session, tenant_id=user.tenant_id, actor_id=user.id, entity="invoice", entity_id=invoice.id,
                  action="uploaded", after={"filename": doc.original_filename, "sha256": sha})
     session.commit()
@@ -380,6 +408,16 @@ def upload_invoice(
     else:
         jobs.mark_queued(session, invoice)
     return RedirectResponse(f"/invoices/{invoice.id}", status_code=303)
+
+
+def _refuse_if_over_quota(session: Session, tenant: Tenant, *, lock: bool) -> None:
+    try:
+        metering.check_upload(session, tenant, lock=lock)
+    except metering.QuotaExceeded:
+        session.rollback()
+        metering.record(session, tenant, "refused")
+        session.commit()
+        raise
 
 
 @app.get("/invoices/{invoice_id}", response_class=HTMLResponse)
@@ -546,6 +584,7 @@ def start_agent(invoice_id: str, user: CurrentUser = Depends(current_user), sess
     invoice = get_invoice(session, user, invoice_id)
     if invoice.status != "needs_review":
         raise HTTPException(status_code=409, detail="The agent only investigates invoices in review")
+    metering.require_feature(session.get(Tenant, user.tenant_id), "agent")  # a Pro feature (Chapter 12)
     active = session.scalar(select(AgentRun).where(AgentRun.tenant_id == user.tenant_id, AgentRun.invoice_id == invoice.id,
                                                    AgentRun.status.in_(ACTIVE_RUN_STATUSES)))
     if active:

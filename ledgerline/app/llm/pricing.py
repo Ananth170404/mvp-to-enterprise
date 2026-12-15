@@ -37,12 +37,21 @@ def price_for(model: str, on: date) -> Price | None:
     return max(schedule, key=lambda p: p.effective_from) if schedule else None
 
 
-def cost_usd(model: str, input_tokens: int | None, output_tokens: int | None, on: date) -> Decimal | None:
+# Gemini's Batch API (results within 24 hours) and Flex tier (slower, can be
+# shed under load) are half the Standard price, on the paid tier only; checked
+# 2026-12-15. Ledgerline doesn't use them: an upload's extraction has a
+# 60-second wait objective (Chapter 11). app.cost_levers prices what they'd save
+# on the work that could wait.
+DISCOUNTS = {"standard": Decimal("1"), "batch": Decimal("0.5"), "flex": Decimal("0.5")}
+
+
+def cost_usd(model: str, input_tokens: int | None, output_tokens: int | None, on: date,
+             tier: str = "standard") -> Decimal | None:
     price = price_for(model, on)
     if price is None or input_tokens is None or output_tokens is None:
         return None
     million = Decimal(1_000_000)
     return (
-        Decimal(input_tokens) * price.input_per_million / million
-        + Decimal(output_tokens) * price.output_per_million / million
+        (Decimal(input_tokens) * price.input_per_million / million
+         + Decimal(output_tokens) * price.output_per_million / million) * DISCOUNTS[tier]
     ).quantize(Decimal("0.000001"))

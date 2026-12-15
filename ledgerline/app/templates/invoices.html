@@ -23,7 +23,7 @@
 <div class="card">
   <div class="row spread mb-8">
     <h2 class="m-0">Invoices</h2>
-    <span class="muted">LLM spend so far: ${{ "%.4f"|format(spend|float) }}</span>
+    <span class="muted">{{ usage.plan.title }} plan: {{ usage.invoices }} of {{ usage.plan.included }} invoices this month{% if usage.over %} ({{ usage.over }} over, billed per invoice){% elif usage.plan.hard_cap and usage.share_used >= 0.8 %} · nearly used up{% endif %}</span>
   </div>
   <p class="muted">
     <a href="/invoices">All</a>
