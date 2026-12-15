@@ -6,6 +6,7 @@ set before anything from `app` is imported.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,12 +18,18 @@ ROOT = Path(__file__).resolve().parent.parent
 TMP = Path(tempfile.mkdtemp(prefix="ledgerline-tests-"))
 GENERATED = TMP / "generated"
 
-# Tests must never send telemetry anywhere, whatever the developer's shell or
-# docker compose has set: no OTLP export, no Sentry. (Real exporters would also
-# take over the global OpenTelemetry providers the tests use to check spans.)
-for name in ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-             "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "SENTRY_DSN"):
-    os.environ.pop(name, None)
+# Tests run on what this file sets, never on the machine's settings. Every
+# variable the app reads is cleared first: inside `docker compose run` the
+# stack's settings (the real queue, a RATE_LIMITS override, a fake-model delay)
+# made 31 tests fail on a laptop that pass in CI (guide 14, part 2). Also: no
+# telemetry anywhere (real exporters would take over the global OpenTelemetry
+# providers the tests use to check spans).
+_READ_BY_APP = set(re.findall(r'os\.(?:getenv|environ\.get)\("([A-Z0-9_]+)"',
+                              "".join(p.read_text(encoding="utf-8") for p in (ROOT / "app").rglob("*.py"))))
+for name in list(os.environ):
+    if name in _READ_BY_APP or name.startswith(("OTEL_", "MIGRATION_", "DB_", "OIDC_", "MCP_", "LLM_", "AGENT_")) \
+            or name in ("DATABASE_URL", "ENCRYPTION_KEY", "AUDIT_SIGNING_KEY", "SENTRY_DSN"):
+        os.environ.pop(name)
 
 os.environ.update(
     {
