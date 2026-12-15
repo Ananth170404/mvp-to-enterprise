@@ -4,6 +4,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 repo="$(cd .. && pwd)"
 failed=()
+echo "== build the dev image (the tests are baked into it)"; docker compose build -q api || { echo "FAILED: build"; exit 1; }
 echo "== lint (ruff)";  docker compose run --rm --no-deps api ruff check . || failed+=(lint)
 if [ "${1:-}" != "--quick" ]; then
   echo "== tests (pytest)"; docker compose run --rm --no-deps api python -m pytest -q || failed+=(tests)

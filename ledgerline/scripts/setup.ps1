@@ -12,7 +12,11 @@ long each step took. Safe to run again.
 param([string]$Project = "")
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
+# -Project applies to this script only: set in the session, it would point every
+# later `docker compose` in this window at the copy (guide 14B.5).
+$previousProject = $Env:COMPOSE_PROJECT_NAME
 if ($Project) { $Env:COMPOSE_PROJECT_NAME = $Project }
+try {
 $total = [Diagnostics.Stopwatch]::StartNew()
 $timings = [ordered]@{}
 
@@ -32,7 +36,11 @@ function WaitFor($url, $seconds) {
         } catch { }
         Start-Sleep -Seconds 3
     }
-    throw "$url did not answer within $seconds s. See: docker compose logs"
+    $service = if ($url -match ":8180/") { "keycloak" } else { "api" }
+    Write-Host "Last lines of the $service log:" -ForegroundColor Yellow
+    docker compose ps -a $service
+    docker compose logs --tail 40 $service
+    throw "$url did not answer within $seconds s (log above)."
 }
 
 Step "Docker is running" {
@@ -77,3 +85,4 @@ Write-Host "  App:      http://localhost:8007/login  (Development sign-in: pick 
 Write-Host "  Invoices: data\generated\ (synthetic; upload one)"
 Write-Host "  Grafana:  http://localhost:3000"
 Write-Host "  Next:     .\scripts\check.ps1 before you push; CONTRIBUTING.md for how we work"
+} finally { $Env:COMPOSE_PROJECT_NAME = $previousProject }

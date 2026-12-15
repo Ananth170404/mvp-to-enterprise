@@ -37,7 +37,7 @@ Developers who can build an MVP and want to understand what comes next: reliabil
 | 11 | [Reliability and scale](guide/11-reliability-and-scale.md) — and part 2: [Reliability in practice](guide/11b-reliability-demos.md) | Draft |
 | 12 | [Cost and pricing](guide/12-cost-and-pricing.md) — and part 2: [Cost in practice](guide/12b-cost-demos.md) | Draft |
 | 13 | [Enterprise readiness](guide/13-enterprise-readiness.md) — and part 2: [Enterprise features in practice](guide/13b-enterprise-demos.md) | Draft |
-| 14 | Team and process | Planned |
+| 14 | [Team and process](guide/14-team-and-process.md) — and part 2: [Team and process in practice](guide/14b-team-demos.md) | Draft |
 | 15 | Playbooks by product type | Planned |
 
 ## Repository layout
