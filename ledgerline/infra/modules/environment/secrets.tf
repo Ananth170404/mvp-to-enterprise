@@ -73,3 +73,28 @@ resource "aws_ssm_parameter" "sentry_dsn" {
   value_wo_version = 1
 }
 
+
+# Chapter 13: the app's own keys. ENCRYPTION_KEY encrypts customers' SSO client
+# secrets in the database; AUDIT_SIGNING_KEY signs audit exports and deletion
+# certificates. Terraform creates placeholders ("not-set", which the app treats
+# as unset: development keys in staging, refusal to start in production); the
+# real values are generated and set from the CLI, so they never appear in code,
+# state or CI logs (guide 13, part 2):
+#   aws ssm put-parameter --name /ledgerline/staging/encryption_key --type SecureString --overwrite --value <key>
+# Generate each ONCE. A new encryption key can't decrypt secrets stored with the
+# old one; a new signing key means files signed before don't verify with it.
+resource "aws_ssm_parameter" "encryption_key" {
+  name             = "${local.ssm_prefix}/encryption_key"
+  description      = "Fernet key for secrets stored in the database (set manually; placeholder until then)"
+  type             = "SecureString"
+  value_wo         = "not-set"
+  value_wo_version = 1
+}
+
+resource "aws_ssm_parameter" "audit_signing_key" {
+  name             = "${local.ssm_prefix}/audit_signing_key"
+  description      = "Ed25519 private key, base64, signing exports and certificates (set manually; placeholder until then)"
+  type             = "SecureString"
+  value_wo         = "not-set"
+  value_wo_version = 1
+}

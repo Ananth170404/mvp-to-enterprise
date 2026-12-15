@@ -156,6 +156,12 @@ class Settings:
         return self.app_env in {"staging", "production"}
 
 
+def _secret(name: str) -> str | None:
+    """A secret from the environment; unset, empty or Terraform's placeholder ("not-set") is None."""
+    value = os.getenv(name, "").strip()
+    return None if value in ("", "not-set") else value
+
+
 def load_settings() -> Settings:
     base = Path(__file__).resolve().parent.parent
     settings = Settings(
@@ -206,8 +212,8 @@ def load_settings() -> Settings:
         job_visibility_seconds=int(os.getenv("JOB_VISIBILITY_SECONDS", "120")),
         billing_timezone=os.getenv("BILLING_TIMEZONE", "Asia/Kolkata"),
         usd_inr=os.getenv("USD_INR", "92.9"),
-        encryption_key=os.getenv("ENCRYPTION_KEY") or None,
-        audit_signing_key=os.getenv("AUDIT_SIGNING_KEY") or None,
+        encryption_key=_secret("ENCRYPTION_KEY"),
+        audit_signing_key=_secret("AUDIT_SIGNING_KEY"),
         deletion_grace_days=int(os.getenv("DELETION_GRACE_DAYS", "30")),
         sso_session_hours=int(os.getenv("SSO_SESSION_HOURS", "4")),
         backup_retention_days=int(os.getenv("BACKUP_RETENTION_DAYS", "7")),

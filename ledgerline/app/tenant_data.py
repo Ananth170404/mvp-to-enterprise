@@ -44,6 +44,12 @@ from app.storage import storage, tenant_prefix
 ROOT = Path(__file__).resolve().parent.parent
 EXPORTS = ROOT / "data" / "exports"
 DELETIONS = ROOT / "data" / "deletions"
+# Copies in storage too: in AWS this runs as a one-off task whose disk vanishes
+# when it stops (scripts/offboard.ps1). Exports expire there after 30 days (a
+# lifecycle rule: an export is the customer's data, not ours to keep);
+# certificates are kept.
+STORED_EXPORTS = "offboarding/exports/"
+STORED_CERTIFICATES = "offboarding/certificates/"
 
 # Child tables without tenant_id: (foreign key column, parent table).
 CHILDREN = {"invoice_lines": ("invoice_id", "invoices"), "po_lines": ("po_id", "purchase_orders"),
@@ -119,6 +125,7 @@ def export(name_or_id: str, out: Path | None = None, session_factory=SessionLoca
             z.writestr("manifest.sig", json.dumps({"key_id": keys.key_id(),
                                                    "signature": keys.sign(_canonical(manifest))}))
         out.write_bytes(buffer.getvalue())
+        storage.put(STORED_EXPORTS + out.name, buffer.getvalue(), "application/zip")
         audit.record(session, tenant_id=tenant.id, actor_id=None, entity="tenant", entity_id=tenant.id,
                      action="data_exported", after={"rows": sum(t["rows"] for t in manifest["tables"].values()),
                                                     "files": len(manifest["files"]),
@@ -255,6 +262,7 @@ def purge(tenant_id: str, *, grace_days: int | None = None, session_factory=None
         DELETIONS.mkdir(parents=True, exist_ok=True)
         path = DELETIONS / f"{tenant_id}.json"
         path.write_bytes(body)
+        storage.put(STORED_CERTIFICATES + path.name, body, "application/json")
         session.add(DeletionRecord(tenant_id=tenant_id, requested_at=requested, purged_at=purged_at,
                                    counts=certificate["rows_deleted"], certificate_sha256=hashlib.sha256(body).hexdigest()))
         session.commit()
@@ -289,7 +297,8 @@ def main(argv: list[str] | None = None) -> None:
         manifest = json.loads(zipfile.ZipFile(path).read("manifest.json"))
         rows = sum(t["rows"] for t in manifest["tables"].values())
         print(f"Exported {manifest['tenant']}: {rows} rows in {len(manifest['tables'])} tables, "
-              f"{len(manifest['files'])} files → {path} ({path.stat().st_size:,} bytes)")
+              f"{len(manifest['files'])} files → {path} ({path.stat().st_size:,} bytes); "
+              f"stored as {STORED_EXPORTS}{path.name}")
     elif args.command == "request-deletion":
         tenant = request_deletion(args.tenant)
         print(f"Deletion requested for {tenant.name} ({tenant.id}). Sign-in is blocked. "
@@ -302,7 +311,7 @@ def main(argv: list[str] | None = None) -> None:
               f"Remaining: {result['verified']}.")
         for table, n in result["rows_deleted"].items():
             print(f"  {table:<18} {n:>6}")
-        print(f"Certificate: {result['certificate']}")
+        print(f"Certificate: {result['certificate']}; stored as {STORED_CERTIFICATES}{result['certificate'].name}")
     else:
         print(f"Deleted {purge_files(args.tenant_id)} files.")
     sys.stdout.flush()

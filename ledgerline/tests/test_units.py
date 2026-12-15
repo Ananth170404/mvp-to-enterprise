@@ -61,6 +61,14 @@ def test_production_refuses_dangerous_config():
         validate(_settings(audit_signing_key=None))
 
 
+def test_terraforms_placeholder_secret_counts_as_unset(monkeypatch):
+    from app.config import _secret
+    monkeypatch.setenv("ENCRYPTION_KEY", "not-set")
+    assert _secret("ENCRYPTION_KEY") is None
+    monkeypatch.setenv("ENCRYPTION_KEY", "real")
+    assert _secret("ENCRYPTION_KEY") == "real"
+
+
 def test_deployed_environments_refuse_unsafe_shortcuts():
     validate(_settings(app_env="staging", dev_login=True, site_password="pw", llm_provider="fake"))
     with pytest.raises(RuntimeError, match="SITE_PASSWORD"):

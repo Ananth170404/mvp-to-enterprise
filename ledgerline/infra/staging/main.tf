@@ -205,6 +205,10 @@ output "subnet_ids" {
   value = data.aws_subnets.default.ids
 }
 
+output "offboard_role_arn" {
+  value = module.env.offboard_role_arn
+}
+
 output "secret_parameters" {
   value = module.env.secret_parameters
 }

@@ -106,6 +106,8 @@ resource "aws_ecs_task_definition" "worker" {
       { name = "DB_PASSWORD", valueFrom = aws_ssm_parameter.app_db_password.arn },
       { name = "GEMINI_API_KEY", valueFrom = aws_ssm_parameter.gemini_api_key.arn },
       { name = "SENTRY_DSN", valueFrom = aws_ssm_parameter.sentry_dsn.arn },
+      { name = "ENCRYPTION_KEY", valueFrom = aws_ssm_parameter.encryption_key.arn },
+      { name = "AUDIT_SIGNING_KEY", valueFrom = aws_ssm_parameter.audit_signing_key.arn },
     ]
 
     # Alive = the loop touched its heartbeat file recently (app/worker.py).

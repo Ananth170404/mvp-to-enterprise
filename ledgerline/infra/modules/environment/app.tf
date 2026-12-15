@@ -95,6 +95,8 @@ data "aws_iam_policy_document" "read_secrets" {
       aws_ssm_parameter.gemini_api_key.arn,
       aws_ssm_parameter.sentry_dsn.arn,
       aws_ssm_parameter.oidc_client_secret.arn,
+      aws_ssm_parameter.encryption_key.arn,
+      aws_ssm_parameter.audit_signing_key.arn,
     ]
   }
   statement {
@@ -185,6 +187,8 @@ resource "aws_ecs_task_definition" "app" {
       { name = "GEMINI_API_KEY", valueFrom = aws_ssm_parameter.gemini_api_key.arn },
       { name = "SENTRY_DSN", valueFrom = aws_ssm_parameter.sentry_dsn.arn },
       { name = "OIDC_CLIENT_SECRET", valueFrom = aws_ssm_parameter.oidc_client_secret.arn },
+      { name = "ENCRYPTION_KEY", valueFrom = aws_ssm_parameter.encryption_key.arn },
+      { name = "AUDIT_SIGNING_KEY", valueFrom = aws_ssm_parameter.audit_signing_key.arn },
     ]
 
     # Liveness (guide 2.8): restart the container if the process stops answering.
@@ -277,6 +281,10 @@ resource "aws_ecs_task_definition" "migrate" {
       { name = "MIGRATION_DB_PASSWORD", valueFrom = "${local.db_secret_arn}:password::" },
       { name = "DB_PASSWORD", valueFrom = aws_ssm_parameter.app_db_password.arn },
       { name = "GEMINI_API_KEY", valueFrom = aws_ssm_parameter.gemini_api_key.arn },
+      # Every process checks its configuration on start (app/config.py), and
+      # production refuses to start without these.
+      { name = "ENCRYPTION_KEY", valueFrom = aws_ssm_parameter.encryption_key.arn },
+      { name = "AUDIT_SIGNING_KEY", valueFrom = aws_ssm_parameter.audit_signing_key.arn },
     ]
 
     logConfiguration = {

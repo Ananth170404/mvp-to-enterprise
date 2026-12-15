@@ -28,10 +28,12 @@ output "documents_bucket" {
 output "secret_parameters" {
   description = "Parameter Store names. Values are never shown by Terraform."
   value = {
-    app_db_password = aws_ssm_parameter.app_db_password.name
-    site_password   = aws_ssm_parameter.site_password.name
-    gemini_api_key  = aws_ssm_parameter.gemini_api_key.name
-    sentry_dsn      = aws_ssm_parameter.sentry_dsn.name
+    app_db_password   = aws_ssm_parameter.app_db_password.name
+    site_password     = aws_ssm_parameter.site_password.name
+    gemini_api_key    = aws_ssm_parameter.gemini_api_key.name
+    encryption_key    = aws_ssm_parameter.encryption_key.name
+    audit_signing_key = aws_ssm_parameter.audit_signing_key.name
+    sentry_dsn        = aws_ssm_parameter.sentry_dsn.name
   }
 }
 
@@ -66,4 +68,9 @@ output "cognito_user_pool_id" {
 
 output "sign_in_domain" {
   value = "https://${aws_cognito_user_pool_domain.main.domain}.auth.${var.region}.amazoncognito.com"
+}
+
+output "offboard_role_arn" {
+  description = "The role tenant export and deletion run with: scripts/offboard.ps1 (Chapter 13)."
+  value       = aws_iam_role.offboard.arn
 }

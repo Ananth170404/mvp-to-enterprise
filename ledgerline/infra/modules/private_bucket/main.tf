@@ -28,6 +28,12 @@ variable "expire_after_days" {
   default     = null
 }
 
+variable "expire_prefixes" {
+  description = "Delete objects under these prefixes this many days after creation, e.g. { \"exports/\" = 30 }."
+  type        = map(number)
+  default     = {}
+}
+
 variable "force_destroy" {
   description = "Allow `terraform destroy` to delete a bucket that still has objects. Keep false for anything holding real data."
   type        = bool
@@ -83,6 +89,22 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
       for_each = var.expire_after_days == null ? [] : [var.expire_after_days]
       content {
         days = expiration.value
+      }
+    }
+  }
+  dynamic "rule" {
+    for_each = var.expire_prefixes
+    content {
+      id     = "expire-${trimsuffix(replace(rule.key, "/", "-"), "-")}"
+      status = "Enabled"
+      filter {
+        prefix = rule.key
+      }
+      expiration {
+        days = rule.value
+      }
+      noncurrent_version_expiration {
+        noncurrent_days = 1 # and gone, not just hidden
       }
     }
   }

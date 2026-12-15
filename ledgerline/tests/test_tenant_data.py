@@ -56,6 +56,7 @@ def test_export_has_everything_of_one_tenant_and_nothing_else(two_tenants_with_d
                 assert row.get("tenant_id", globex_id) == globex_id, name  # no other tenant's rows
     assert b"client_secret" not in z.read("tables/sso_connections.jsonl")
     assert "tables/sessions.jsonl" not in z.namelist()
+    assert storage.get(tenant_data.STORED_EXPORTS + path.name) == path.read_bytes()  # kept off the task's disk
     sig = json.loads(z.read("manifest.sig"))
     assert verifier.signature_ok(keys.public_key_b64(), verifier.canonical(manifest), sig["signature"])
     for file, digest in manifest["files"].items():
@@ -101,6 +102,7 @@ def test_purge_deletes_every_row_and_file_and_certifies_it(two_tenants_with_data
     text = Path(result["certificate"]).read_text()
     ok, message = verifier.verify_certificate(text, keys.public_key_b64())
     assert ok, message
+    assert storage.get(tenant_data.STORED_CERTIFICATES + Path(result["certificate"]).name).decode() == text
     record = session.scalar(select(DeletionRecord).where(DeletionRecord.tenant_id == globex_id))
     assert record is not None and "Globex" not in json.dumps(record.counts)
     tampered = json.loads(text)

@@ -231,7 +231,10 @@ Some customers require their data to stay in a country or region. Ledgerline run
 | Globex's identity provider (local) | [`deploy/keycloak/globex-realm.json`](../ledgerline/deploy/keycloak/globex-realm.json) |
 | Signing in as Globex's people, like a browser | [`scripts/sso_check.py`](../ledgerline/scripts/sso_check.py) |
 
-Before production: real `ENCRYPTION_KEY` and `AUDIT_SIGNING_KEY` in SSM (production refuses to start without them), and an offboarding role with `s3:ListBucketVersions` and `s3:DeleteObjectVersion` on the documents bucket, which the app's role doesn't have.
+In AWS ([`infra/modules/environment`](../ledgerline/infra/modules/environment)):
+
+- **Keys** ([`secrets.tf`](../ledgerline/infra/modules/environment/secrets.tf)): `ENCRYPTION_KEY` and `AUDIT_SIGNING_KEY` are SSM parameters, given to every task. Terraform creates placeholders; the real values are generated once and set from the CLI, so they never appear in code, state or CI logs. Until then staging uses the development keys; production refuses to start.
+- **Offboarding** ([`offboard.tf`](../ledgerline/infra/modules/environment/offboard.tf), [`scripts/offboard.ps1`](../ledgerline/scripts/offboard.ps1)): a role that can delete objects and every old version, which the app's role can't. The script runs `app.tenant_data` as a one-off task from the migrate task definition (the deployed image, the database owner's credentials) with that role. Exports and certificates are also saved to the documents bucket under `offboarding/`; a lifecycle rule deletes exports after 30 days, since an export is the customer's data, not ours to keep.
 
 ---
 
