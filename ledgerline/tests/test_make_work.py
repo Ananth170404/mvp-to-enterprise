@@ -1,4 +1,4 @@
-"""scripts/make_work: queues one re-extraction job per invoice in review (Chapter 11)."""
+"""app/make_work: queues one re-extraction job per invoice in review (Chapter 11)."""
 
 import sys
 
@@ -15,7 +15,7 @@ def test_make_work_queues_one_job_per_invoice_in_review(db, manifest, queue, mon
     while worker.poll_once(wait_seconds=0):
         pass  # extract both: they're now in review
 
-    from scripts import make_work
+    from app import make_work
     monkeypatch.setattr(sys, "argv", ["make_work", "--count", "5"])
     make_work.main()
     assert "Queued 2 re-extraction job(s) (only 2 invoices" in capsys.readouterr().out

@@ -1,13 +1,13 @@
 <#
 Make work for staging's workers (guide Chapter 11, part 2). Runs
-`python -m scripts.make_work --count N` as a one-off ECS task, inside the VPC,
+`python -m app.make_work --count N` as a one-off ECS task, inside the VPC,
 with the WORKER's task definition (its role can read the database and send
 jobs), waits for it, and prints its output.
 
     .\scripts\make_work.ps1 -Count 30
 
 Needs: AWS CLI v2, credentials (e.g. $Env:AWS_PROFILE = "ledgerline"), and an
-image that contains scripts/make_work.py deployed to staging.
+image that contains app/make_work.py deployed to staging.
 #>
 param(
     [int]$Count = 30,
@@ -23,7 +23,7 @@ $network = aws ecs describe-services --cluster $Cluster --services "$Cluster-wor
     --query "services[0].networkConfiguration" --output json
 if ($LASTEXITCODE -ne 0) { throw "Could not read the worker service's network configuration." }
 
-$overrides = @{ containerOverrides = @(@{ name = "worker"; command = @("python", "-m", "scripts.make_work", "--count", "$Count") }) } |
+$overrides = @{ containerOverrides = @(@{ name = "worker"; command = @("python", "-m", "app.make_work", "--count", "$Count") }) } |
     ConvertTo-Json -Depth 5
 # Files, not inline JSON: PowerShell 5 mangles quotes in native-command arguments.
 [IO.File]::WriteAllText("$tmp\network.json", ($network -join "`n"))

@@ -1,12 +1,13 @@
 """Make work for the workers: queue re-extraction for invoices already saved (guide Chapter 11).
 
-    python -m scripts.make_work --count 30
+    python -m app.make_work --count 30
 
 The same as pressing "Re-extract" on that many invoices: each gets one job,
 which a worker runs exactly as it runs a new upload's. Nothing about the
 invoices changes until a worker extracts them again. On staging this runs as a
 one-off ECS task (scripts/make_work.ps1), inside the VPC, because uploading
-needs a sign-in and staging's only sign-in is Cognito.
+needs a sign-in and staging's only sign-in is Cognito. It lives in app/, not
+scripts/, because the production image contains only app/ (like app/drill.py).
 """
 
 import argparse
