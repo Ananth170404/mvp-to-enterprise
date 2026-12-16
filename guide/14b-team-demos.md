@@ -384,4 +384,4 @@ You've seen team process in practice when you can:
 
 ---
 
-**Next:** Chapter 15, Playbooks by product type.
+**Next:** [Chapter 15, Playbooks by product type](15-playbooks-by-product-type.md).
