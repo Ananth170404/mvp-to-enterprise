@@ -61,7 +61,7 @@ CHECKS = [
     ("queue", 6, "Slow work on a queue, not in the request", "SSNSSLS", {"code": r"(aws_sqs_queue|celery|\brq\b|bullmq|sidekiq|pgmq)"}),
     ("dead_letters", 6, "Dead letters for jobs that keep failing", "SSSSSLS", {"code": r"(redrive_policy|dead.?letter)"}),
     # Chapter 7: identity and isolation
-    ("idp", 7, "Sign-in through an identity provider", "NNSNSNN", {"code": r"(openid-configuration|oidc|cognito|auth0|clerk|supabase\.auth)"}),
+    ("idp", 7, "Sign-in through an identity provider", "NNSNSNN", {"code": r"(openid-configuration|OIDC_DISCOVERY|oidc_discovery|cognito|auth0|@clerk/|supabase\.auth)", "not_in": r"^\.github/"}),
     ("isolation", 7, "Each customer's data isolated (RLS or enforced scoping)", "NNNNNSN", {"code": r"(ENABLE ROW LEVEL SECURITY|CREATE POLICY|row_level_security)"}),
     # Chapter 8: security
     ("rate_limits", 8, "Rate limits", "NNNNNLN", {"code": r"(RATE_LIMITS|rate_limit|ratelimit|slowapi|express-rate-limit)"}),
@@ -110,7 +110,7 @@ SKIP_DIRS = {".git", "node_modules", ".terraform", "__pycache__", ".venv", "venv
              "guide", "data", ".pytest_cache", ".ruff_cache"}
 CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rb", ".java", ".kt", ".cs", ".rs",
                  ".tf", ".yml", ".yaml", ".json", ".toml", ".sql", ".sh", ".ps1", ".html", ".txt",
-                 ".in", ".cfg", ".ini", ".hcl", ".tftpl", ""}
+                 ".in", ".cfg", ".ini", ".hcl", ".tftpl"}
 SELF = Path(__file__).name
 
 
@@ -127,18 +127,21 @@ def scan(root: Path) -> dict[str, str]:
     found: dict[str, str] = {}
     compiled = [(cid, ev, re.compile(ev["paths"]) if "paths" in ev else None,
                  re.compile(ev["code"]) if "code" in ev else None,
-                 re.compile(ev["in"]) if "in" in ev else None) for cid, _, _, _, ev in CHECKS]
+                 re.compile(ev["in"]) if "in" in ev else None,
+                 re.compile(ev["not_in"]) if "not_in" in ev else None) for cid, _, _, _, ev in CHECKS]
     for rel, path in files(root):
-        if path.name == SELF:
+        # Never read local secrets files (.env is the developer's, not the repository's).
+        if path.name == SELF or (path.name.startswith(".env") and path.name != ".env.example"):
             continue
         text = None
-        for cid, _, path_re, code_re, in_re in compiled:
+        for cid, _, path_re, code_re, in_re, not_in_re in compiled:
             if cid in found:
                 continue
             if path_re and path_re.search(rel):
                 found[cid] = rel
                 continue
-            if code_re and path.suffix in CODE_SUFFIXES and (not in_re or in_re.search(rel)):
+            if (code_re and path.suffix in CODE_SUFFIXES and (not in_re or in_re.search(rel))
+                    and not (not_in_re and not_in_re.search(rel))):
                 if text is None:
                     try:
                         if path.stat().st_size > 1_000_000:
